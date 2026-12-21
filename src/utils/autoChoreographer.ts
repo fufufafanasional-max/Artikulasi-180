@@ -47,8 +47,8 @@ export const CHOREOGRAPHY_STYLES: {
     badge: 'Elegan',
     tagline: 'Transisi berwibawa tanpa gangguan visual berlebih',
     description: 'Transisi profesional berwibawa tanpa gangguan visual berlebih',
-    defaultTransition: 'blur-morph',
-    entrances: ['fade', 'blur-reveal', 'wipe-right', 'float'],
+    defaultTransition: 'morph',
+    entrances: ['mask-reveal-up', 'blur-reveal', 'wipe-right', 'float'],
   },
   {
     id: 'storytelling-cinema',

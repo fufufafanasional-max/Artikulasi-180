@@ -147,7 +147,7 @@ import {
 } from '../utils/canvasTransform';
 import {
   computeEdgeCropDrag,
-  computePointerAngleDeg,
+  computeDeltaRotationDeg,
   computeResetEdgeCrop,
   expandSelectionWithGroups,
   getGroupMemberIds,
@@ -1060,6 +1060,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
     origH: number;
     centerClientX?: number;
     centerClientY?: number;
+    origRotation?: number;
     lockAspectRatio?: boolean;
     groupOrigins?: Record<string, { x: number; y: number }>;
     multiResizeOrigins?: MultiResizeItemOrigin[];
@@ -1266,7 +1267,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
     }
   }, [isPlayingTimeline, playheadTime, slide.id, animationKey]);
 
-  // Play per-object on-appear SFX when playhead crosses an element's startTime
+  // Play per-object on-appear SFX AND manual timeline SFX cues when playhead crosses their timestamps
   useEffect(() => {
     if (!isPlayingTimeline) return;
     for (const el of activeLayer.elements) {
@@ -1283,7 +1284,16 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
         playSoundEffect(sfx.sfxId, sfx.volume ?? 0.75);
       }
     }
-  }, [isPlayingTimeline, playheadTime, activeLayer.elements, slide.id]);
+    const activeManualCues =
+      activeLayer.kind !== 'base' ? (activeLayer.sfxCues ?? []) : (slide.sfxCues ?? []);
+    for (const cue of activeManualCues) {
+      const cueKey = `${slide.id}:cue:${cue.id}`;
+      if (playheadTime >= cue.timeSec && !firedTimelineSfxRef.current.has(cueKey)) {
+        firedTimelineSfxRef.current.add(cueKey);
+        playSoundEffect(cue.sfxId, cue.volume ?? 0.8);
+      }
+    }
+  }, [isPlayingTimeline, playheadTime, activeLayer.elements, activeLayer.kind, activeLayer.sfxCues, slide.sfxCues, slide.id]);
 
   // Close context menu on outside click or user wheel scroll (ignore reflow scroll events right after open)
   useEffect(() => {
@@ -1806,11 +1816,14 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
         dragState.centerClientX !== undefined &&
         dragState.centerClientY !== undefined
       ) {
-        const angle = computePointerAngleDeg(
+        const angle = computeDeltaRotationDeg(
           dragState.centerClientX,
           dragState.centerClientY,
+          dragState.startClientX,
+          dragState.startClientY,
           e.clientX,
           e.clientY,
+          dragState.origRotation ?? 0,
           e.shiftKey
         );
         transientPatchesRef.current = { [dragState.id]: { rotation: angle } };
@@ -2243,9 +2256,9 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             : ''
         } ${
           isPrimarySelected
-            ? 'ring-2 ring-[#0078B8] z-30'
+            ? 'z-30'
             : isInMultiSelection
-            ? 'ring-2 ring-sky-400 ring-dashed z-25'
+            ? 'z-25'
             : 'z-10'
         }`}
         style={
@@ -2266,7 +2279,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
         }
       >
         <div
-          className="w-full h-full"
+          className={`w-full h-full ${isInMultiSelection ? 'ring-2 ring-sky-400 ring-dashed' : ''}`}
           style={{
             opacity: el.opacity ?? 1,
             transform: buildElementTransformCss(el),
@@ -5440,7 +5453,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                             ? 'ring-1 ring-white shadow-[0_0_0_1px_rgba(15,23,42,0.55)]'
                             : offStage
                             ? 'ring-2 ring-dashed ring-[#0284C7]/90'
-                            : 'ring-1 ring-[#0284C7]/70'
+                            : 'ring-2 ring-[#0078B8]'
                         }`}
                       >
                         {/* PowerPoint-style Full Uncropped Image Preview + Dark Outer Scrim */}
@@ -5516,11 +5529,12 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                           </div>
                         )}
 
-                        {/* Rotate Knob — placed below object (flips above when near bottom edge) so it NEVER overlaps the top label! */}
+                        {/* Rotate Knob — standard TOP CENTER position (flips below only when too close to top edge), smooth relative delta-angle */}
                         {!isCroppingThis && !isCroppingThisVideo && (
                           <div
+                            data-rotate-placement={nearTopEdge ? 'bottom' : 'top'}
                             className={`pointer-events-auto absolute left-1/2 -translate-x-1/2 flex flex-col items-center z-40 ${
-                              nearBottomEdge ? '-top-10' : '-bottom-10 flex-col-reverse'
+                              nearTopEdge ? '-bottom-10 flex-col-reverse' : '-top-10'
                             }`}
                           >
                             <button
@@ -5530,10 +5544,15 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                               title="Tarik untuk memutar objek bebas (tahan Shift untuk snap kelipatan 15°)"
                               onPointerDown={(e) => {
                                 e.stopPropagation();
+                                e.preventDefault();
                                 const stageRect = stageRef.current?.getBoundingClientRect();
                                 if (!stageRect) return;
-                                const centerClientX = stageRect.left + (sel.x + sel.width / 2) * scale;
-                                const centerClientY = stageRect.top + (sel.y + sel.height / 2) * scale;
+                                const effScaleX = stageRect.width / STAGE_W;
+                                const effScaleY = stageRect.height / STAGE_H;
+                                const centerClientX =
+                                  stageRect.left + (sel.x + sel.width / 2) * effScaleX;
+                                const centerClientY =
+                                  stageRect.top + (sel.y + sel.height / 2) * effScaleY;
                                 setDragState({
                                   id: sel.id,
                                   mode: 'rotate',
@@ -5543,6 +5562,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                                   origY: sel.y,
                                   origW: sel.width,
                                   origH: sel.height,
+                                  origRotation: sel.rotation ?? 0,
                                   centerClientX,
                                   centerClientY,
                                 });
@@ -5559,7 +5579,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                             {dragState?.id === sel.id && dragState.mode === 'rotate' && (
                               <span
                                 className={`absolute ${
-                                  nearBottomEdge ? '-top-6' : '-bottom-6'
+                                  nearTopEdge ? '-bottom-6' : '-top-6'
                                 } px-1.5 py-0.5 rounded bg-slate-900 text-white text-[10px] font-mono font-semibold tabular-nums whitespace-nowrap pointer-events-none`}
                               >
                                 {Math.round(sel.rotation ?? 0)}°
@@ -5568,10 +5588,14 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                           </div>
                         )}
 
-                        {/* Coordinates & Name Pill — clean above top edge with zero collision! */}
+                        {/* Coordinates & Name Pill — positioned at bottom-left so top-center rotate knob has 100% clear space */}
                         <div
                           className={`absolute flex items-center gap-1 whitespace-nowrap z-30 ${
-                            nearTopEdge ? 'top-1.5 left-1.5' : '-top-7 left-0'
+                            nearTopEdge
+                              ? 'top-1.5 left-1.5'
+                              : nearBottomEdge
+                              ? 'bottom-1.5 left-1.5'
+                              : '-bottom-8 left-0'
                           }`}
                         >
                           <span className="bg-[#0284C7]/95 text-white text-[10px] font-mono px-1.5 py-0.5 rounded shadow-xs pointer-events-none inline-flex items-center gap-1">

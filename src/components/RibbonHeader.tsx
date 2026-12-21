@@ -76,6 +76,8 @@ import {
   Sun,
   Moon,
   Shuffle,
+  AudioLines,
+  Clock,
 } from 'lucide-react';
 import {
   AnimationEasing,
@@ -93,7 +95,14 @@ import {
   SlideMasterConfig,
   SlideThemeDecorId,
   SlideTransitionType,
+  SoundEffectTrigger,
 } from '../types/course';
+import {
+  SOUND_EFFECT_CATALOG,
+  SOUND_EFFECT_CATEGORIES,
+  SoundEffectCategory,
+  playSoundEffect,
+} from '../utils/soundEffects';
 import { QUIZ_TYPE_CATALOG } from '../utils/quizTheme';
 import {
   ANIMATION_EASINGS,
@@ -129,6 +138,13 @@ import {
 } from '../data/buttonPresets';
 import { LinesGalleryPopover, ShapeGalleryPopover } from './ShapeGalleryPopover';
 import { MOTION_PATH_PRESETS } from '../utils/motionPaths';
+import {
+  createEmptyMotionPreferences,
+  getRecommendedMotionItems,
+  isMotionFavorite,
+  MotionKind,
+  MotionPreferencesState,
+} from '../utils/motionPreferences';
 
 export type RibbonTab =
   | 'home'
@@ -209,6 +225,8 @@ interface RibbonHeaderProps {
   currentSlidePattern?: SlideBackgroundPattern;
   currentSlideThemeDecor?: SlideThemeDecorId;
   currentSlideTransition: SlideTransitionType;
+  motionPrefs?: MotionPreferencesState;
+  onToggleMotionFavorite?: (kind: MotionKind, id: string) => void;
   onChangeSlideTransition: (transition: SlideTransitionType) => void;
   onApplyTransitionToAllSlides?: (transition: SlideTransitionType) => void;
   onApplyAnimation: (anim: AnimationType) => void;
@@ -256,6 +274,11 @@ interface RibbonHeaderProps {
   onOpenSlideLayouts?: () => void;
   onToggleFormatPainter?: () => void;
   isFormatPainterActive?: boolean;
+  onAddTimelineSfx?: (sfxId: string) => void;
+  onApplyObjectSfx?: (sfxId: string, trigger: SoundEffectTrigger) => void;
+  onOpenTriggerWizardWithSfx?: (sfxId: string) => void;
+  selectedElementName?: string | null;
+  playheadTime?: number;
 }
 
 export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
@@ -321,6 +344,8 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
   currentSlidePattern = 'none',
   currentSlideThemeDecor = 'none',
   currentSlideTransition,
+  motionPrefs,
+  onToggleMotionFavorite,
   onChangeSlideTransition,
   onApplyTransitionToAllSlides,
   onApplyAnimation,
@@ -362,6 +387,11 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
   onOpenSlideLayouts,
   onToggleFormatPainter,
   isFormatPainterActive = false,
+  onAddTimelineSfx,
+  onApplyObjectSfx,
+  onOpenTriggerWizardWithSfx,
+  selectedElementName = null,
+  playheadTime = 0,
 }) => {
   const [openMenu, setOpenMenu] = useState<
     | null
@@ -383,7 +413,11 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
     | 'quiz-gallery'
     | 'buttons-3d'
     | 'click-arrows'
+    | 'sound-effects'
   >(null);
+  const [sfxFilterCategory, setSfxFilterCategory] = useState<'Semua' | SoundEffectCategory>('Semua');
+  const [sfxObjectTriggerMode, setSfxObjectTriggerMode] = useState<SoundEffectTrigger>('on-appear');
+  const [recentInsertedSfxId, setRecentInsertedSfxId] = useState<string | null>(null);
   const [ribbonMinimized, setRibbonMinimized] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem('artikulasi_ribbon_minimized') === '1';
@@ -1129,6 +1163,14 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
                     label="Audio / CC"
                     onClick={onOpenAudioPanel}
                   />
+                  <LargeRibbonBtn
+                    icon={<AudioLines className="w-4 h-4 text-violet-600" />}
+                    label="Sound Effect ▾"
+                    active={openMenu === 'sound-effects'}
+                    onClick={() =>
+                      setOpenMenu(openMenu === 'sound-effects' ? null : 'sound-effects')
+                    }
+                  />
                 </StorylineGroup>
 
                 <StorylineGroup label="Objek Interaktif" last>
@@ -1475,22 +1517,22 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
               </>
             )}
 
-            {/* TRANSITIONS TAB — Original Signature + 30 Curated Cinema & 3D Transitions */}
+            {/* TRANSITIONS TAB — Original Signature + Top Recommended/Favorites + Curated Modern Transitions */}
             {activeTab === 'transitions' && (() => {
+              const effectivePrefs = motionPrefs ?? createEmptyMotionPreferences();
               const originalTr = SLIDE_TRANSITIONS.find((t) => t.isOriginal);
-              const quickIds: SlideTransitionType[] = [
-                'none',
-                'fade',
-                'blur-morph',
-                'cross-glow',
-                'push-left',
-                'wipe-diagonal',
-                'cube-spin',
-                'origami-fold',
+              const noneTr = SLIDE_TRANSITIONS.find((t) => t.id === 'none');
+              const rankedQuickTransitions = getRecommendedMotionItems(
+                SLIDE_TRANSITIONS,
+                effectivePrefs,
+                'transition',
+                7
+              );
+              const quickTransitions = [
+                ...(noneTr ? [noneTr] : []),
+                ...rankedQuickTransitions.map((r) => r.item),
               ];
-              const quickTransitions = quickIds
-                .map((id) => SLIDE_TRANSITIONS.find((t) => t.id === id))
-                .filter((t): t is NonNullable<typeof t> => Boolean(t));
+              const quickIds = quickTransitions.map((t) => t.id);
               const activeTrObj = SLIDE_TRANSITIONS.find((t) => t.id === currentSlideTransition);
               const totalActiveTransitions = SLIDE_TRANSITIONS.filter((t) => t.id !== 'none').length;
 
@@ -1536,7 +1578,7 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
                   )}
 
                   <StorylineGroup
-                    label={`Transisi Slide (${totalActiveTransitions} Efek) · Aktif: ${
+                    label={`★ Rekomendasi & Favorit (${totalActiveTransitions} Efek) · Aktif: ${
                       activeTrObj?.label ?? 'Fade Halus'
                     }`}
                   >
@@ -1544,7 +1586,8 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
                       <div className="grid grid-cols-4 grid-rows-2 gap-1">
                         {quickTransitions.map((tr) => {
                           const isActive = currentSlideTransition === tr.id;
-                          const is3D = tr.category === '3D & Perspektif';
+                          const is3D = tr.category === '3D & Kamera';
+                          const isFav = isMotionFavorite(effectivePrefs, 'transition', tr.id);
                           return (
                             <button
                               key={tr.id}
@@ -1557,16 +1600,22 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
                               className={`relative px-2.5 h-[21px] rounded-md border text-[10px] font-medium flex items-center gap-1 transition-all whitespace-nowrap ${
                                 isActive
                                   ? 'bg-sky-100 border-[#0078B8] text-sky-950 font-semibold shadow-2xs'
+                                  : isFav
+                                  ? 'bg-amber-50/85 border-amber-300/90 text-amber-950 hover:bg-amber-100/80'
                                   : is3D
                                   ? 'bg-indigo-50/75 border-indigo-200/90 text-indigo-950 hover:bg-indigo-100/80'
                                   : 'bg-white/90 border-slate-300/80 text-slate-700 hover:bg-white hover:border-sky-300'
                               }`}
                             >
-                              <Film
-                                className={`w-3 h-3 shrink-0 ${
-                                  is3D ? 'text-indigo-600' : 'text-[#0078B8]'
-                                }`}
-                              />
+                              {isFav ? (
+                                <Star className="w-3 h-3 shrink-0 text-amber-500 fill-amber-400" />
+                              ) : (
+                                <Film
+                                  className={`w-3 h-3 shrink-0 ${
+                                    is3D ? 'text-indigo-600' : 'text-[#0078B8]'
+                                  }`}
+                                />
+                              )}
                               <span className="truncate">{tr.shortLabel}</span>
                               {is3D && (
                                 <span className="text-[8px] font-extrabold text-indigo-600 leading-none shrink-0">
@@ -1621,8 +1670,21 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
               );
             })()}
 
-            {/* ANIMATIONS TAB — Auto-Director + 36 Entrance + 30 Modern Emphasis + Timing & Easing */}
-            {activeTab === 'animations' && (
+            {/* ANIMATIONS TAB — Auto-Director + Recommended/Favorite Entrance + Emphasis + Timing */}
+            {activeTab === 'animations' && (() => {
+              const effectivePrefs = motionPrefs ?? createEmptyMotionPreferences();
+              const noneAnim = ENTRANCE_ANIMATIONS.find((a) => a.id === 'none');
+              const topEntrances = getRecommendedMotionItems(
+                ENTRANCE_ANIMATIONS,
+                effectivePrefs,
+                'entrance',
+                4
+              );
+              const quickEntrances = [
+                ...(noneAnim ? [noneAnim] : []),
+                ...topEntrances.map((r) => r.item),
+              ];
+              return (
               <>
                 {onOpenAutoChoreograph && (
                   <StorylineGroup label="Sutradara 1-Klik">
@@ -1645,11 +1707,12 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
                     )}
                   </StorylineGroup>
                 )}
-                <StorylineGroup label={`Entrance (${ENTRANCE_ANIMATIONS.length})`}>
+                <StorylineGroup label={`★ Rekomendasi Entrance (${ENTRANCE_ANIMATIONS.length - 1})`}>
                   <div className="flex items-center gap-1">
-                    {ENTRANCE_ANIMATIONS.slice(0, 5).map((anim) => {
+                    {quickEntrances.map((anim) => {
                       const isActive = activeEntrance === anim.id;
                       const isOriginal = Boolean(anim.isOriginal);
+                      const isFav = isMotionFavorite(effectivePrefs, 'entrance', anim.id);
                       return (
                         <button
                           key={anim.id}
@@ -1666,17 +1729,21 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
                             onApplyAnimation(anim.id);
                           }}
                           title={`${anim.label} (arahkan kursor untuk pratinjau)`}
-                          className={`w-[54px] h-[42px] rounded-lg border flex flex-col items-center justify-center gap-0.5 text-[9.5px] font-medium transition-all shrink-0 disabled:opacity-40 ${
+                          className={`w-[58px] h-[42px] rounded-lg border flex flex-col items-center justify-center gap-0.5 text-[9.5px] font-medium transition-all shrink-0 disabled:opacity-40 ${
                             isActive
                               ? isOriginal
                                 ? 'bg-gradient-to-br from-sky-500 to-indigo-600 border-indigo-400 text-white font-bold shadow-xs'
                                 : 'bg-emerald-50 border-emerald-600 text-emerald-950 font-semibold shadow-2xs'
+                              : isFav
+                              ? 'bg-amber-50/90 border-amber-300 text-amber-950 font-semibold hover:border-amber-400'
                               : isOriginal
                               ? 'bg-gradient-to-br from-sky-50 to-indigo-50 border-indigo-300 text-indigo-950 font-semibold hover:border-indigo-400'
                               : 'bg-white/80 border-slate-300/80 text-slate-700 hover:bg-white'
                           }`}
                         >
-                          {isOriginal ? (
+                          {isFav ? (
+                            <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-400" />
+                          ) : isOriginal ? (
                             <Sparkles
                               className={`w-3.5 h-3.5 ${
                                 isActive ? 'text-sky-100' : 'text-indigo-600'
@@ -1691,22 +1758,23 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
                               }`}
                             />
                           )}
-                          <span className="truncate max-w-[48px]">{anim.shortLabel}</span>
+                          <span className="truncate max-w-[52px]">{anim.shortLabel}</span>
                         </button>
                       );
                     })}
 
                     <button
                       type="button"
+                      data-testid="entrance-gallery-btn"
                       disabled={!hasSelectedElement}
                       onClick={() =>
                         setOpenMenu(openMenu === 'all-anims' ? null : 'all-anims')
                       }
                       aria-expanded={openMenu === 'all-anims'}
-                      title={`Buka Galeri Lengkap ${ENTRANCE_ANIMATIONS.length} Animasi Masuk`}
+                      title={`Buka Galeri Lengkap ${ENTRANCE_ANIMATIONS.length - 1} Animasi Masuk`}
                       className={`px-2 h-[42px] rounded-lg border flex flex-col items-center justify-center gap-0.5 text-[9.5px] font-semibold shrink-0 disabled:opacity-40 transition-all ${
                         openMenu === 'all-anims' ||
-                        !ENTRANCE_ANIMATIONS.slice(0, 5).some((a) => a.id === activeEntrance)
+                        !quickEntrances.some((a) => a.id === activeEntrance)
                           ? 'bg-sky-100 border-[#0078B8] text-sky-950 shadow-2xs'
                           : 'bg-white/80 border-slate-300/80 text-[#0078B8] hover:bg-white'
                       }`}
@@ -1715,7 +1783,7 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
                         <Sparkles className="w-3.5 h-3.5" />
                         <ChevronDown className="w-3 h-3" />
                       </div>
-                      <span>Semua ({ENTRANCE_ANIMATIONS.length})</span>
+                      <span>Semua ({ENTRANCE_ANIMATIONS.length - 1})</span>
                     </button>
                   </div>
                 </StorylineGroup>
@@ -1949,7 +2017,8 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
                   )}
                 </StorylineGroup>
               </>
-            )}
+              );
+            })()}
 
 
 
@@ -3205,11 +3274,19 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
             </div>
           )}
 
-          {/* POPOVER: All 30 Slide Transitions Gallery + Original Signature Prisma Waktu */}
-          {openMenu === 'all-transitions' && (
+          {/* POPOVER: All Curated Slide Transitions Gallery + Top Recommended/Favorites */}
+          {openMenu === 'all-transitions' && (() => {
+            const effectivePrefs = motionPrefs ?? createEmptyMotionPreferences();
+            const topRecs = getRecommendedMotionItems(
+              SLIDE_TRANSITIONS,
+              effectivePrefs,
+              'transition',
+              8
+            );
+            return (
             <div
               data-testid="transitions-gallery-popover"
-              className="absolute left-3 sm:left-16 top-[132px] w-[660px] max-w-[95vw] max-h-[70vh] overflow-y-auto glass-popover text-slate-800 rounded-2xl p-4 z-50 space-y-3.5"
+              className="absolute left-3 sm:left-16 top-[132px] w-[700px] max-w-[95vw] max-h-[72vh] overflow-y-auto glass-popover text-slate-800 rounded-2xl p-4 z-50 space-y-3.5"
             >
               <div className="flex items-center justify-between border-b border-slate-200/80 pb-2.5">
                 <div>
@@ -3217,7 +3294,7 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
                     Galeri Transisi Slide ({SLIDE_TRANSITIONS.filter((t) => t.id !== 'none').length} Efek Sinematik & 3D)
                   </span>
                   <div className="text-[10.5px] text-slate-500 mt-0.5">
-                    Klik transisi mana saja untuk langsung melihat pratinjau hidup di kanvas
+                    Klik transisi untuk pratinjau · klik ikon bintang (★) untuk pin ke paling atas
                   </div>
                 </div>
                 <button
@@ -3236,6 +3313,88 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
                 </button>
               </div>
 
+              {/* PINNED AT VERY TOP: Favorites & Most-Used / Recommended */}
+              <div
+                data-testid="transitions-recommended-section"
+                className="rounded-xl border border-amber-200/90 bg-gradient-to-br from-amber-50/80 via-white to-sky-50/60 p-3 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-amber-800">
+                    <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-400" />
+                    <span>Rekomendasi & Favorit (Sering Dipilih)</span>
+                  </div>
+                  <span className="text-[10px] text-slate-500">Otomatis naik saat sering dipakai</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  {topRecs.map(({ item: tr, isFavorite, usageCount, reason }) => {
+                    const isActive = currentSlideTransition === tr.id;
+                    const is3D = tr.category === '3D & Kamera';
+                    return (
+                      <div
+                        key={`rec-tr-${tr.id}`}
+                        data-testid={`transition-rec-${tr.id}`}
+                        className={`rounded-lg border flex items-center justify-between gap-1 transition-all ${
+                          isActive
+                            ? 'bg-sky-100/90 border-[#0078B8] text-sky-950 font-semibold shadow-2xs'
+                            : isFavorite
+                            ? 'bg-amber-50/90 border-amber-300/90 hover:border-amber-400 text-amber-950'
+                            : 'bg-white border-slate-200/90 hover:border-sky-400 text-slate-800'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          title={`${tr.label} — ${tr.description || tr.category}`}
+                          onClick={() => {
+                            onChangeSlideTransition(tr.id);
+                            onReplayAnimations();
+                            setOpenMenu(null);
+                          }}
+                          className="flex-1 min-w-0 px-2 py-1.5 text-left flex flex-col gap-0.5"
+                        >
+                          <span className="flex items-center gap-1 text-[11px] font-semibold truncate">
+                            <Film
+                              className={`w-3 h-3 shrink-0 ${
+                                is3D ? 'text-indigo-600' : 'text-[#0078B8]'
+                              }`}
+                            />
+                            <span className="truncate">{tr.shortLabel}</span>
+                          </span>
+                          <span className="text-[9px] text-slate-500 truncate">
+                            {reason === 'favorite'
+                              ? '★ Favorit'
+                              : reason === 'frequent'
+                              ? `Sering · ${usageCount}×`
+                              : 'Rekomendasi'}
+                          </span>
+                        </button>
+                        {onToggleMotionFavorite && (
+                          <button
+                            type="button"
+                            data-testid={`fav-rec-transition-${tr.id}`}
+                            aria-label={
+                              isFavorite
+                                ? `Hapus ${tr.label} dari favorit`
+                                : `Favoritkan ${tr.label}`
+                            }
+                            onClick={() => onToggleMotionFavorite('transition', tr.id)}
+                            className="p-1.5 mr-0.5 rounded-md hover:bg-amber-100/80 transition-colors shrink-0"
+                            title={isFavorite ? 'Hapus dari Favorit' : 'Pin ke Favorit'}
+                          >
+                            <Star
+                              className={`w-3.5 h-3.5 ${
+                                isFavorite
+                                  ? 'text-amber-500 fill-amber-400'
+                                  : 'text-slate-300 hover:text-amber-500'
+                              }`}
+                            />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               {SLIDE_TRANSITION_GROUPS.map((groupName) => {
                 const items = SLIDE_TRANSITIONS.filter(
                   (t) => t.category === groupName && t.id !== 'none'
@@ -3245,63 +3404,90 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
                 if (groupName === 'Original') {
                   const orig = items[0];
                   const isActive = currentSlideTransition === orig.id;
+                  const isFav = isMotionFavorite(effectivePrefs, 'transition', orig.id);
                   return (
                     <div key={groupName}>
                       <div className="text-[10px] font-bold uppercase tracking-[0.12em] text-indigo-600 mb-1.5">
                         ★ Karya Original Signature
                       </div>
-                      <button
-                        type="button"
-                        data-testid={`transition-preset-${orig.id}`}
-                        onClick={() => {
-                          onChangeSlideTransition(orig.id);
-                          onReplayAnimations();
-                          setOpenMenu(null);
-                        }}
-                        className={`w-full p-3 rounded-xl border text-left flex items-center justify-between gap-4 transition-all ${
+                      <div
+                        className={`w-full rounded-xl border flex items-center justify-between gap-2 transition-all ${
                           isActive
                             ? 'bg-gradient-to-r from-sky-500 via-indigo-600 to-violet-600 border-indigo-400 text-white shadow-lg shadow-indigo-500/20'
                             : 'bg-gradient-to-r from-sky-50/90 via-indigo-50/90 to-violet-50/90 border-indigo-200/90 hover:border-indigo-400 text-slate-900'
                         }`}
                       >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <span
-                            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                              isActive
-                                ? 'bg-white/20 text-white'
-                                : 'bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-xs'
-                            }`}
-                          >
-                            <Sparkles className="w-4 h-4" />
-                          </span>
-                          <div className="min-w-0">
-                            <div className="font-display font-bold text-[13px] flex items-center gap-2">
-                              <span>{orig.label}</span>
-                              <span
-                                className={`text-[9.5px] font-bold uppercase tracking-wider ${
-                                  isActive ? 'text-sky-100' : 'text-indigo-600'
-                                }`}
-                              >
-                                · Original
-                              </span>
-                            </div>
-                            <p
-                              className={`text-[11px] leading-snug mt-0.5 ${
-                                isActive ? 'text-sky-100/95' : 'text-slate-600'
+                        <button
+                          type="button"
+                          data-testid={`transition-preset-${orig.id}`}
+                          onClick={() => {
+                            onChangeSlideTransition(orig.id);
+                            onReplayAnimations();
+                            setOpenMenu(null);
+                          }}
+                          className="flex-1 min-w-0 p-3 text-left flex items-center justify-between gap-4"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span
+                              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                                isActive
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-xs'
                               }`}
                             >
-                              {orig.description}
-                            </p>
+                              <Sparkles className="w-4 h-4" />
+                            </span>
+                            <div className="min-w-0">
+                              <div className="font-display font-bold text-[13px] flex items-center gap-2">
+                                <span>{orig.label}</span>
+                                <span
+                                  className={`text-[9.5px] font-bold uppercase tracking-wider ${
+                                    isActive ? 'text-sky-100' : 'text-indigo-600'
+                                  }`}
+                                >
+                                  · Original
+                                </span>
+                              </div>
+                              <p
+                                className={`text-[11px] leading-snug mt-0.5 ${
+                                  isActive ? 'text-sky-100/95' : 'text-slate-600'
+                                }`}
+                              >
+                                {orig.description}
+                              </p>
+                            </div>
                           </div>
-                        </div>
-                        <span
-                          className={`text-[11px] font-bold shrink-0 ${
-                            isActive ? 'text-white' : 'text-indigo-700'
-                          }`}
-                        >
-                          {isActive ? '✓ Aktif' : 'Coba →'}
-                        </span>
-                      </button>
+                          <span
+                            className={`text-[11px] font-bold shrink-0 ${
+                              isActive ? 'text-white' : 'text-indigo-700'
+                            }`}
+                          >
+                            {isActive ? '✓ Aktif' : 'Coba →'}
+                          </span>
+                        </button>
+                        {onToggleMotionFavorite && (
+                          <button
+                            type="button"
+                            data-testid={`fav-transition-${orig.id}`}
+                            aria-label={isFav ? `Hapus ${orig.label} dari favorit` : `Favoritkan ${orig.label}`}
+                            onClick={() => onToggleMotionFavorite('transition', orig.id)}
+                            className={`p-2 mr-2 rounded-lg transition-colors shrink-0 ${
+                              isActive ? 'hover:bg-white/15' : 'hover:bg-indigo-100/80'
+                            }`}
+                            title={isFav ? 'Hapus dari Favorit' : 'Pin ke Favorit'}
+                          >
+                            <Star
+                              className={`w-4 h-4 ${
+                                isFav
+                                  ? 'text-amber-400 fill-amber-400'
+                                  : isActive
+                                  ? 'text-white/70 hover:text-amber-300'
+                                  : 'text-indigo-300 hover:text-amber-500'
+                              }`}
+                            />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   );
                 }
@@ -3314,19 +3500,12 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                       {items.map((tr) => {
                         const isActive = currentSlideTransition === tr.id;
-                        const is3D = tr.category === '3D & Perspektif';
+                        const is3D = tr.category === '3D & Kamera';
+                        const isFav = isMotionFavorite(effectivePrefs, 'transition', tr.id);
                         return (
-                          <button
+                          <div
                             key={tr.id}
-                            type="button"
-                            data-testid={`transition-preset-${tr.id}`}
-                            title={`${tr.label} (${tr.category})`}
-                            onClick={() => {
-                              onChangeSlideTransition(tr.id);
-                              onReplayAnimations();
-                              setOpenMenu(null);
-                            }}
-                            className={`px-2.5 py-2 rounded-lg border text-[11px] font-medium flex items-center justify-between gap-1.5 transition-all ${
+                            className={`rounded-lg border text-[11px] font-medium flex items-center justify-between gap-0.5 transition-all ${
                               isActive
                                 ? 'bg-sky-50 border-[#0078B8] text-sky-950 font-semibold shadow-2xs'
                                 : is3D
@@ -3334,20 +3513,43 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
                                 : 'bg-slate-50/80 border-slate-200/90 hover:border-sky-400 text-slate-700'
                             }`}
                           >
-                            <span className="flex items-center gap-1.5 min-w-0">
+                            <button
+                              type="button"
+                              data-testid={`transition-preset-${tr.id}`}
+                              title={tr.description ? `${tr.label} — ${tr.description}` : `${tr.label} (${tr.category})`}
+                              onClick={() => {
+                                onChangeSlideTransition(tr.id);
+                                onReplayAnimations();
+                                setOpenMenu(null);
+                              }}
+                              className="flex-1 min-w-0 px-2 py-2 text-left flex items-center gap-1.5"
+                            >
                               <Film
                                 className={`w-3 h-3 shrink-0 ${
                                   is3D ? 'text-indigo-600' : 'text-[#0078B8]'
                                 }`}
                               />
                               <span className="truncate">{tr.label}</span>
-                            </span>
-                            {is3D && (
-                              <span className="text-[8.5px] font-extrabold text-indigo-600 shrink-0">
-                                3D
-                              </span>
+                            </button>
+                            {onToggleMotionFavorite && (
+                              <button
+                                type="button"
+                                data-testid={`fav-transition-${tr.id}`}
+                                aria-label={isFav ? `Hapus ${tr.label} dari favorit` : `Favoritkan ${tr.label}`}
+                                onClick={() => onToggleMotionFavorite('transition', tr.id)}
+                                className="p-1.5 mr-0.5 rounded hover:bg-amber-100/70 shrink-0"
+                                title={isFav ? 'Hapus dari Favorit' : 'Pin ke Favorit'}
+                              >
+                                <Star
+                                  className={`w-3 h-3 ${
+                                    isFav
+                                      ? 'text-amber-500 fill-amber-400'
+                                      : 'text-slate-300 hover:text-amber-500'
+                                  }`}
+                                />
+                              </button>
                             )}
-                          </button>
+                          </div>
                         );
                       })}
                     </div>
@@ -3355,25 +3557,124 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
                 );
               })}
             </div>
-          )}
+            );
+          })()}
 
-          {/* POPOVER: All Entrance Animations Gallery (53 Presets including Original Kilau Gravitasi) */}
-          {openMenu === 'all-anims' && (
+          {/* POPOVER: All Entrance Animations Gallery + Top Recommended/Favorites */}
+          {openMenu === 'all-anims' && (() => {
+            const effectivePrefs = motionPrefs ?? createEmptyMotionPreferences();
+            const topRecs = getRecommendedMotionItems(
+              ENTRANCE_ANIMATIONS,
+              effectivePrefs,
+              'entrance',
+              8
+            );
+            return (
             <div
               data-testid="entrance-animations-popover"
               onMouseLeave={() => onHoverPreviewAnimation?.(null)}
-              className="absolute left-3 sm:left-24 top-[132px] w-[580px] max-w-[94vw] max-h-[68vh] overflow-y-auto glass-popover text-slate-800 rounded-2xl p-3.5 z-50 space-y-3"
+              className="absolute left-3 sm:left-24 top-[132px] w-[640px] max-w-[94vw] max-h-[70vh] overflow-y-auto glass-popover text-slate-800 rounded-2xl p-3.5 z-50 space-y-3"
             >
-              <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                <span className="text-xs font-display font-bold text-slate-900">
-                  Galeri Animasi Masuk ({ENTRANCE_ANIMATIONS.length} Efek)
-                </span>
-                <span className="text-[11px] text-emerald-700 font-medium">
-                  Arahkan kursor untuk pratinjau langsung · klik untuk terapkan
-                </span>
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2 gap-2">
+                <div>
+                  <span className="text-xs font-display font-bold text-slate-900">
+                    Galeri Animasi Masuk ({ENTRANCE_ANIMATIONS.length - 1} Efek)
+                  </span>
+                  <div className="text-[10.5px] text-emerald-700 font-medium">
+                    Hover untuk pratinjau · klik bintang (★) untuk pin favorit di paling atas
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onHoverPreviewAnimation?.(null);
+                    onApplyAnimation('none');
+                    setOpenMenu(null);
+                  }}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors shrink-0 ${
+                    activeEntrance === 'none'
+                      ? 'bg-slate-800 text-white'
+                      : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                  }`}
+                >
+                  Tanpa Animasi
+                </button>
               </div>
+
+              {/* PINNED AT VERY TOP: Favorites & Most-Used / Recommended */}
+              <div
+                data-testid="entrances-recommended-section"
+                className="rounded-xl border border-amber-200/90 bg-gradient-to-br from-amber-50/80 via-white to-emerald-50/50 p-2.5 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-amber-800">
+                    <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-400" />
+                    <span>Rekomendasi & Favorit (Sering Dipilih)</span>
+                  </div>
+                  <span className="text-[10px] text-slate-500">Top {topRecs.length}</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  {topRecs.map(({ item: anim, isFavorite, usageCount, reason }) => {
+                    const isActive = activeEntrance === anim.id;
+                    return (
+                      <div
+                        key={`rec-ent-${anim.id}`}
+                        data-testid={`entrance-rec-${anim.id}`}
+                        className={`rounded-lg border flex items-center justify-between gap-0.5 transition-all ${
+                          isActive
+                            ? 'bg-emerald-50 border-emerald-600 text-emerald-950 font-semibold shadow-2xs'
+                            : isFavorite
+                            ? 'bg-amber-50/90 border-amber-300/90 hover:border-amber-400 text-amber-950'
+                            : 'bg-white border-slate-200/90 hover:border-emerald-400 text-slate-800'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          title={anim.description || anim.label}
+                          onMouseEnter={() => onHoverPreviewAnimation?.({ entrance: anim.id })}
+                          onMouseLeave={() => onHoverPreviewAnimation?.(null)}
+                          onClick={() => {
+                            onHoverPreviewAnimation?.(null);
+                            onApplyAnimation(anim.id);
+                            setOpenMenu(null);
+                          }}
+                          className="flex-1 min-w-0 px-2 py-1.5 text-left flex flex-col gap-0.5"
+                        >
+                          <span className="text-[11px] font-semibold truncate">{anim.shortLabel}</span>
+                          <span className="text-[9px] text-slate-500 truncate">
+                            {reason === 'favorite'
+                              ? '★ Favorit'
+                              : reason === 'frequent'
+                              ? `Sering · ${usageCount}×`
+                              : 'Rekomendasi'}
+                          </span>
+                        </button>
+                        {onToggleMotionFavorite && (
+                          <button
+                            type="button"
+                            data-testid={`fav-rec-entrance-${anim.id}`}
+                            aria-label={isFavorite ? `Hapus ${anim.label} dari favorit` : `Favoritkan ${anim.label}`}
+                            onClick={() => onToggleMotionFavorite('entrance', anim.id)}
+                            className="p-1.5 mr-0.5 rounded hover:bg-amber-100/80 shrink-0"
+                            title={isFavorite ? 'Hapus dari Favorit' : 'Pin ke Favorit'}
+                          >
+                            <Star
+                              className={`w-3.5 h-3.5 ${
+                                isFavorite
+                                  ? 'text-amber-500 fill-amber-400'
+                                  : 'text-slate-300 hover:text-amber-500'
+                              }`}
+                            />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               {ENTRANCE_ANIMATION_GROUPS.map((grp) => {
-                const items = ENTRANCE_ANIMATIONS.filter((a) => a.group === grp);
+                const items = ENTRANCE_ANIMATIONS.filter((a) => a.group === grp && a.id !== 'none');
                 if (items.length === 0) return null;
                 return (
                   <div key={grp}>
@@ -3381,57 +3682,75 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
                       {grp} ({items.length})
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                      {items.map((anim) => (
-                        <button
-                          key={anim.id}
-                          type="button"
-                          data-testid={`entrance-preset-${anim.id}`}
-                          title={anim.description || anim.label}
-                          onMouseEnter={() => {
-                            if (anim.id !== 'none') {
-                              onHoverPreviewAnimation?.({ entrance: anim.id });
-                            } else {
-                              onHoverPreviewAnimation?.(null);
-                            }
-                          }}
-                          onMouseLeave={() => onHoverPreviewAnimation?.(null)}
-                          onClick={() => {
-                            onHoverPreviewAnimation?.(null);
-                            onApplyAnimation(anim.id);
-                            setOpenMenu(null);
-                          }}
-                          className={`px-2 py-2 rounded-lg border text-[11px] font-medium flex items-center gap-1.5 transition-colors ${
-                            activeEntrance === anim.id
-                              ? anim.isOriginal
-                                ? 'bg-gradient-to-r from-sky-500 to-indigo-600 border-indigo-400 text-white font-bold shadow-xs'
-                                : 'bg-emerald-50 border-emerald-600 text-emerald-900 font-semibold shadow-2xs'
-                              : anim.isOriginal
-                              ? 'bg-gradient-to-r from-sky-50 to-indigo-50 border-indigo-300 text-indigo-950 font-semibold hover:border-indigo-500'
-                              : 'bg-slate-50 border-slate-200 hover:border-sky-400 text-slate-700'
-                          }`}
-                        >
-                          {anim.isOriginal ? (
-                            <Sparkles
-                              className={`w-3 h-3 shrink-0 ${
-                                activeEntrance === anim.id ? 'text-sky-100' : 'text-indigo-600'
-                              }`}
-                            />
-                          ) : (
-                            <Star
-                              className={`w-3 h-3 shrink-0 ${
-                                anim.id === 'none' ? 'text-slate-400' : 'text-emerald-600'
-                              }`}
-                            />
-                          )}
-                          <span className="truncate">{anim.shortLabel}</span>
-                        </button>
-                      ))}
+                      {items.map((anim) => {
+                        const isFav = isMotionFavorite(effectivePrefs, 'entrance', anim.id);
+                        return (
+                          <div
+                            key={anim.id}
+                            className={`rounded-lg border text-[11px] font-medium flex items-center justify-between gap-0.5 transition-colors ${
+                              activeEntrance === anim.id
+                                ? anim.isOriginal
+                                  ? 'bg-gradient-to-r from-sky-500 to-indigo-600 border-indigo-400 text-white font-bold shadow-xs'
+                                  : 'bg-emerald-50 border-emerald-600 text-emerald-900 font-semibold shadow-2xs'
+                                : anim.isOriginal
+                                ? 'bg-gradient-to-r from-sky-50 to-indigo-50 border-indigo-300 text-indigo-950 font-semibold hover:border-indigo-500'
+                                : 'bg-slate-50 border-slate-200 hover:border-sky-400 text-slate-700'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              data-testid={`entrance-preset-${anim.id}`}
+                              title={anim.description || anim.label}
+                              onMouseEnter={() => onHoverPreviewAnimation?.({ entrance: anim.id })}
+                              onMouseLeave={() => onHoverPreviewAnimation?.(null)}
+                              onClick={() => {
+                                onHoverPreviewAnimation?.(null);
+                                onApplyAnimation(anim.id);
+                                setOpenMenu(null);
+                              }}
+                              className="flex-1 min-w-0 px-2 py-2 text-left flex items-center gap-1.5"
+                            >
+                              {anim.isOriginal ? (
+                                <Sparkles
+                                  className={`w-3 h-3 shrink-0 ${
+                                    activeEntrance === anim.id ? 'text-sky-100' : 'text-indigo-600'
+                                  }`}
+                                />
+                              ) : (
+                                <Sparkle className="w-3 h-3 shrink-0 text-emerald-600" />
+                              )}
+                              <span className="truncate">{anim.shortLabel}</span>
+                            </button>
+                            {onToggleMotionFavorite && (
+                              <button
+                                type="button"
+                                data-testid={`fav-entrance-${anim.id}`}
+                                aria-label={isFav ? `Hapus ${anim.label} dari favorit` : `Favoritkan ${anim.label}`}
+                                onClick={() => onToggleMotionFavorite('entrance', anim.id)}
+                                className="p-1.5 mr-0.5 rounded hover:bg-amber-100/70 shrink-0"
+                                title={isFav ? 'Hapus dari Favorit' : 'Pin ke Favorit'}
+                              >
+                                <Star
+                                  className={`w-3 h-3 ${
+                                    isFav
+                                      ? 'text-amber-500 fill-amber-400'
+                                      : activeEntrance === anim.id && anim.isOriginal
+                                      ? 'text-white/70 hover:text-amber-300'
+                                      : 'text-slate-300 hover:text-amber-500'
+                                  }`}
+                                />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 );
               })}
             </div>
-          )}
+            );
+          })()}
 
           {/* POPOVER: Exit Animations Gallery (30 Presets across 4 Categories) */}
           {openMenu === 'exit-anims' && onApplyExitAnimation && (
@@ -3497,20 +3816,28 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
             </div>
           )}
 
-          {/* POPOVER: Modern Emphasis Animations (44 Categorized Loops) */}
-          {openMenu === 'emphasis' && (
+          {/* POPOVER: Modern Emphasis Animations + Top Recommended/Favorites */}
+          {openMenu === 'emphasis' && (() => {
+            const effectivePrefs = motionPrefs ?? createEmptyMotionPreferences();
+            const topRecs = getRecommendedMotionItems(
+              EMPHASIS_ANIMATIONS,
+              effectivePrefs,
+              'emphasis',
+              6
+            );
+            return (
             <div
               data-testid="emphasis-animations-popover"
               onMouseLeave={() => onHoverPreviewAnimation?.(null)}
-              className="absolute left-3 sm:left-[380px] top-[132px] w-[520px] max-w-[94vw] max-h-[68vh] overflow-y-auto glass-popover text-slate-800 rounded-2xl p-3.5 z-50"
+              className="absolute left-3 sm:left-[380px] top-[132px] w-[580px] max-w-[94vw] max-h-[70vh] overflow-y-auto glass-popover text-slate-800 rounded-2xl p-3.5 z-50 space-y-3"
             >
-              <div className="flex items-center justify-between gap-2 mb-2.5 border-b border-slate-100 pb-2">
+              <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
                 <div>
                   <div className="text-xs font-display font-bold text-slate-900">
                     Efek Emphasis Kekinian ({EMPHASIS_ANIMATIONS.length - 1} Efek)
                   </div>
                   <div className="text-[10.5px] text-amber-700">
-                    Arahkan kursor untuk pratinjau langsung di kanvas
+                    Hover untuk pratinjau · klik bintang (★) untuk pin favorit di paling atas
                   </div>
                 </div>
                 <button
@@ -3520,7 +3847,7 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
                     onApplyEmphasis('none');
                     setOpenMenu(null);
                   }}
-                  className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-colors ${
+                  className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-colors shrink-0 ${
                     activeEmphasis === 'none'
                       ? 'bg-slate-800 text-white'
                       : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
@@ -3529,6 +3856,78 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
                   Tanpa Emphasis
                 </button>
               </div>
+
+              {/* PINNED AT VERY TOP: Favorites & Most-Used / Recommended */}
+              <div
+                data-testid="emphases-recommended-section"
+                className="rounded-xl border border-amber-200/90 bg-gradient-to-br from-amber-50/85 via-white to-orange-50/50 p-2.5 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-amber-800">
+                    <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-400" />
+                    <span>Rekomendasi & Favorit (Sering Dipilih)</span>
+                  </div>
+                  <span className="text-[10px] text-slate-500">Top {topRecs.length}</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                  {topRecs.map(({ item: emp, isFavorite, usageCount, reason }) => {
+                    const isActive = activeEmphasis === emp.id;
+                    return (
+                      <div
+                        key={`rec-emp-${emp.id}`}
+                        data-testid={`emphasis-rec-${emp.id}`}
+                        className={`rounded-lg border flex items-center justify-between gap-0.5 transition-colors ${
+                          isActive
+                            ? 'bg-amber-100/90 text-amber-950 font-semibold border-amber-400'
+                            : isFavorite
+                            ? 'bg-amber-50/90 text-amber-950 border-amber-300'
+                            : 'bg-white hover:bg-amber-50/50 text-slate-800 border-slate-200/90'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onMouseEnter={() => onHoverPreviewAnimation?.({ emphasis: emp.id })}
+                          onMouseLeave={() => onHoverPreviewAnimation?.(null)}
+                          onClick={() => {
+                            onHoverPreviewAnimation?.(null);
+                            onApplyEmphasis(emp.id);
+                            setOpenMenu(null);
+                          }}
+                          className="flex-1 min-w-0 px-2 py-1.5 text-left flex flex-col gap-0.5"
+                        >
+                          <span className="text-[11px] font-semibold truncate">{emp.label}</span>
+                          <span className="text-[9px] text-slate-500 truncate">
+                            {reason === 'favorite'
+                              ? '★ Favorit'
+                              : reason === 'frequent'
+                              ? `Sering · ${usageCount}×`
+                              : 'Rekomendasi'}
+                          </span>
+                        </button>
+                        {onToggleMotionFavorite && (
+                          <button
+                            type="button"
+                            data-testid={`fav-rec-emphasis-${emp.id}`}
+                            aria-label={isFavorite ? `Hapus ${emp.label} dari favorit` : `Favoritkan ${emp.label}`}
+                            onClick={() => onToggleMotionFavorite('emphasis', emp.id)}
+                            className="p-1.5 mr-0.5 rounded hover:bg-amber-100/80 shrink-0"
+                            title={isFavorite ? 'Hapus dari Favorit' : 'Pin ke Favorit'}
+                          >
+                            <Star
+                              className={`w-3.5 h-3.5 ${
+                                isFavorite
+                                  ? 'text-amber-500 fill-amber-400'
+                                  : 'text-slate-300 hover:text-amber-500'
+                              }`}
+                            />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div className="space-y-3">
                 {EMPHASIS_ANIMATION_GROUPS.map((groupName) => {
                   const items = EMPHASIS_ANIMATIONS.filter(
@@ -3541,33 +3940,262 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
                         {groupName} ({items.length})
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-1">
-                        {items.map((emp) => (
-                          <button
-                            key={emp.id}
-                            type="button"
-                            data-testid={`emphasis-preset-${emp.id}`}
-                            onMouseEnter={() => onHoverPreviewAnimation?.({ emphasis: emp.id })}
-                            onMouseLeave={() => onHoverPreviewAnimation?.(null)}
-                            onClick={() => {
-                              onHoverPreviewAnimation?.(null);
-                              onApplyEmphasis(emp.id);
-                              setOpenMenu(null);
-                            }}
-                            className={`px-2 py-1.5 rounded text-[11px] text-left flex items-center justify-between gap-1 transition-colors ${
-                              activeEmphasis === emp.id
-                                ? 'bg-amber-50 text-amber-950 font-semibold border border-amber-300'
-                                : 'bg-slate-50/70 hover:bg-amber-50/50 text-slate-700 border border-slate-200/80'
-                            }`}
+                        {items.map((emp) => {
+                          const isFav = isMotionFavorite(effectivePrefs, 'emphasis', emp.id);
+                          return (
+                            <div
+                              key={emp.id}
+                              className={`rounded text-[11px] flex items-center justify-between gap-0.5 transition-colors border ${
+                                activeEmphasis === emp.id
+                                  ? 'bg-amber-50 text-amber-950 font-semibold border-amber-300'
+                                  : 'bg-slate-50/70 hover:bg-amber-50/50 text-slate-700 border-slate-200/80'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                data-testid={`emphasis-preset-${emp.id}`}
+                                onMouseEnter={() => onHoverPreviewAnimation?.({ emphasis: emp.id })}
+                                onMouseLeave={() => onHoverPreviewAnimation?.(null)}
+                                onClick={() => {
+                                  onHoverPreviewAnimation?.(null);
+                                  onApplyEmphasis(emp.id);
+                                  setOpenMenu(null);
+                                }}
+                                className="flex-1 min-w-0 px-2 py-1.5 text-left flex items-center gap-1.5"
+                              >
+                                <Sparkle className="w-3 h-3 text-amber-500 shrink-0" />
+                                <span className="truncate">{emp.label}</span>
+                              </button>
+                              {onToggleMotionFavorite && (
+                                <button
+                                  type="button"
+                                  data-testid={`fav-emphasis-${emp.id}`}
+                                  aria-label={isFav ? `Hapus ${emp.label} dari favorit` : `Favoritkan ${emp.label}`}
+                                  onClick={() => onToggleMotionFavorite('emphasis', emp.id)}
+                                  className="p-1.5 mr-0.5 rounded hover:bg-amber-100/70 shrink-0"
+                                  title={isFav ? 'Hapus dari Favorit' : 'Pin ke Favorit'}
+                                >
+                                  <Star
+                                    className={`w-3 h-3 ${
+                                      isFav
+                                        ? 'text-amber-500 fill-amber-400'
+                                        : 'text-slate-300 hover:text-amber-500'
+                                    }`}
+                                  />
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+            );
+          })()}
+
+          {/* POPOVER: Insert > Sound Effect (11 Studio SFX & Micro-Audio) */}
+          {openMenu === 'sound-effects' && (
+            <div
+              data-testid="insert-sfx-popover"
+              className="absolute left-3 sm:left-40 top-[132px] w-[720px] max-w-[96vw] max-h-[74vh] overflow-hidden flex flex-col glass-popover text-slate-800 rounded-2xl z-50"
+            >
+              {/* Header */}
+              <div className="px-4 py-3 border-b border-slate-200/80 flex items-center justify-between gap-3 bg-white/80 shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-lg bg-violet-100 text-violet-700 flex items-center justify-center shrink-0">
+                    <AudioLines className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-display font-bold text-slate-900 flex items-center gap-2">
+                      <span>Sound Effects &amp; Micro-Audio (11 SFX)</span>
+                      <span className="px-1.5 py-0.5 rounded bg-violet-50 border border-violet-200 text-[9.5px] font-semibold text-violet-700">
+                        Siap Pakai &amp; Offline
+                      </span>
+                    </div>
+                    <div className="text-[10.5px] text-slate-500 truncate">
+                      Pasang langsung ke Timeline ({playheadTime.toFixed(1)}s), Objek terpilih
+                      {selectedElementName ? ` ("${selectedElementName}")` : ''}, atau Trigger aksi.
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setOpenMenu(null)}
+                  aria-label="Tutup galeri Sound Effect"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Filter Bar & Object Trigger Mode */}
+              <div className="px-4 py-2 border-b border-slate-100 bg-slate-50/75 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setSfxFilterCategory('Semua')}
+                    className={`px-2 py-1 rounded-md text-[10.5px] font-semibold transition-colors ${
+                      sfxFilterCategory === 'Semua'
+                        ? 'bg-violet-600 text-white shadow-2xs'
+                        : 'bg-white border border-slate-200 text-slate-600 hover:bg-violet-50 hover:text-violet-700'
+                    }`}
+                  >
+                    Semua ({SOUND_EFFECT_CATALOG.length})
+                  </button>
+                  {SOUND_EFFECT_CATEGORIES.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setSfxFilterCategory(cat)}
+                      className={`px-2 py-1 rounded-md text-[10.5px] font-semibold transition-colors ${
+                        sfxFilterCategory === cat
+                          ? 'bg-violet-600 text-white shadow-2xs'
+                          : 'bg-white border border-slate-200 text-slate-600 hover:bg-violet-50 hover:text-violet-700'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+
+                {hasSelectedElement && (
+                  <div className="flex items-center gap-1 text-[10px] bg-white border border-slate-200 rounded-md p-0.5">
+                    <span className="px-1.5 text-slate-500 font-medium">Mode Objek:</span>
+                    {(
+                      [
+                        ['on-appear', 'Muncul'],
+                        ['on-click', 'Klik'],
+                        ['both', 'Keduanya'],
+                      ] as [SoundEffectTrigger, string][]
+                    ).map(([mode, lbl]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => setSfxObjectTriggerMode(mode)}
+                        className={`px-1.5 py-0.5 rounded font-semibold transition-colors ${
+                          sfxObjectTriggerMode === mode
+                            ? 'bg-sky-600 text-white'
+                            : 'text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* 11 SFX Grid */}
+              <div className="p-3 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {SOUND_EFFECT_CATALOG.filter(
+                  (sfx) => sfxFilterCategory === 'Semua' || sfx.category === sfxFilterCategory
+                ).map((sfx) => {
+                  const isJustAdded = recentInsertedSfxId === sfx.id;
+                  return (
+                    <div
+                      key={sfx.id}
+                      data-testid={`insert-sfx-card-${sfx.id}`}
+                      className={`rounded-xl border p-2.5 flex flex-col justify-between gap-2 transition-all ${
+                        isJustAdded
+                          ? 'bg-violet-50/90 border-violet-400 shadow-xs'
+                          : 'bg-white/95 border-slate-200 hover:border-violet-300 hover:shadow-2xs'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2 min-w-0">
+                          <span
+                            className="w-6 h-6 rounded-lg text-[10px] font-mono font-bold text-white flex items-center justify-center shrink-0 mt-0.5 shadow-2xs"
+                            style={{ backgroundColor: sfx.accentColor }}
                           >
-                            <span className="flex items-center gap-1.5 min-w-0">
-                              <Sparkle className="w-3 h-3 text-amber-500 shrink-0" />
-                              <span className="truncate">{emp.label}</span>
-                            </span>
-                            {activeEmphasis === emp.id && (
-                              <span className="text-[9px] text-amber-700 shrink-0">✓</span>
-                            )}
+                            {String(sfx.order).padStart(2, '0')}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-[11.5px] font-bold text-slate-900 leading-tight truncate">
+                              {sfx.name}
+                            </div>
+                            <div className="text-[10px] text-slate-500 mt-0.5 flex items-center gap-1.5">
+                              <span className="font-medium text-violet-700">{sfx.category}</span>
+                              <span>·</span>
+                              <span className="font-mono text-slate-600">
+                                {sfx.durationRangeLabel}
+                              </span>
+                            </div>
+                            <p className="text-[10px] text-slate-500 leading-snug mt-1 line-clamp-2">
+                              {sfx.description}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          data-testid={`preview-sfx-btn-${sfx.id}`}
+                          onClick={() => playSoundEffect(sfx.id, 0.85)}
+                          title={`Putar pratinjau ${sfx.name}`}
+                          aria-label={`Putar pratinjau ${sfx.name}`}
+                          className="w-7 h-7 rounded-full bg-violet-600 hover:bg-violet-700 text-white flex items-center justify-center shrink-0 shadow-xs transition-transform active:scale-95"
+                        >
+                          <Play className="w-3 h-3 fill-current ml-0.5" />
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-1 pt-1.5 border-t border-slate-100">
+                        {onAddTimelineSfx && (
+                          <button
+                            type="button"
+                            data-testid={`insert-sfx-timeline-${sfx.id}`}
+                            onClick={() => {
+                              playSoundEffect(sfx.id, 0.8);
+                              onAddTimelineSfx(sfx.id);
+                              setRecentInsertedSfxId(sfx.id);
+                              window.setTimeout(() => setRecentInsertedSfxId(null), 1400);
+                            }}
+                            title={`Sisipkan ${sfx.label} ke Timeline di detik ${playheadTime.toFixed(1)}s`}
+                            className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md bg-violet-50 hover:bg-violet-100 border border-violet-200 text-[10px] font-semibold text-violet-800 transition-colors"
+                          >
+                            <Clock className="w-2.5 h-2.5" />
+                            <span>+ Timeline</span>
                           </button>
-                        ))}
+                        )}
+                        {onApplyObjectSfx && (
+                          <button
+                            type="button"
+                            data-testid={`insert-sfx-object-${sfx.id}`}
+                            disabled={!hasSelectedElement}
+                            onClick={() => {
+                              playSoundEffect(sfx.id, 0.8);
+                              onApplyObjectSfx(sfx.id, sfxObjectTriggerMode);
+                              setRecentInsertedSfxId(sfx.id);
+                              window.setTimeout(() => setRecentInsertedSfxId(null), 1400);
+                            }}
+                            title={
+                              hasSelectedElement
+                                ? `Pasang ${sfx.label} ke objek "${selectedElementName || 'terpilih'}"`
+                                : 'Pilih objek di kanvas terlebih dahulu'
+                            }
+                            className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md bg-sky-50 hover:bg-sky-100 border border-sky-200 text-[10px] font-semibold text-sky-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                          >
+                            <Sparkles className="w-2.5 h-2.5" />
+                            <span>Ke Objek</span>
+                          </button>
+                        )}
+                        {onOpenTriggerWizardWithSfx && (
+                          <button
+                            type="button"
+                            data-testid={`insert-sfx-trigger-${sfx.id}`}
+                            onClick={() => {
+                              playSoundEffect(sfx.id, 0.8);
+                              setOpenMenu(null);
+                              onOpenTriggerWizardWithSfx(sfx.id);
+                            }}
+                            title={`Buat Trigger aksi Putar ${sfx.label}`}
+                            className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md bg-amber-50 hover:bg-amber-100 border border-amber-200 text-[10px] font-semibold text-amber-800 transition-colors"
+                          >
+                            <Zap className="w-2.5 h-2.5" />
+                            <span>Trigger</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   );

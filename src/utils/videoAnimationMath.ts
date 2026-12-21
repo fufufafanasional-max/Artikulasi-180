@@ -479,6 +479,171 @@ function evaluateEntrance(
         blurPx: t < 0.55 ? (1 - t / 0.55) * 6 : 0,
       };
     }
+    case 'mask-reveal-up':
+      return {
+        opacity: clamp01(t * 3.0),
+        translateY: 32 * inv,
+        clipInset: { top: 0, right: 0, bottom: inv, left: 0 },
+        blurPx: speedBlur * 3.5,
+      };
+    case 'typewriter-cursor':
+      return {
+        opacity: 1,
+        clipInset: { top: 0, right: Math.max(0, 1 - Math.floor(t * 16) / 16), bottom: 0, left: 0 },
+      };
+    case 'text-scramble':
+      return {
+        opacity: clamp01(t * 2.6),
+        translateX: t < 0.7 ? Math.sin(t * 58) * (1 - t) * 6 : 0,
+        blurPx: t < 0.7 ? (1 - t) * 6.5 : 0,
+      };
+    case 'word-pop':
+      return {
+        opacity: clamp01(t * 2.8),
+        translateY: 22 * (1 - springP),
+        scaleX: Math.max(0.45, 0.58 + 0.42 * springP),
+        scaleY: Math.max(0.45, 0.58 + 0.42 * springP),
+        blurPx: speedBlur * 4,
+      };
+    case 'highlighter-swipe':
+      return {
+        opacity: clamp01(t * 2.5),
+        clipInset: { top: 0, right: inv, bottom: 0, left: 0 },
+        scaleX: 0.98 + 0.02 * p,
+        scaleY: 0.98 + 0.02 * p,
+      };
+    case 'ken-burns':
+      return {
+        opacity: clamp01(t * 1.9),
+        scaleX: 1.18 - 0.18 * p,
+        scaleY: 1.18 - 0.18 * p,
+        translateX: -14 * inv,
+        translateY: -8 * inv,
+        blurPx: speedBlur * 3,
+      };
+    case 'polaroid-drop':
+      return {
+        opacity: clamp01(t * 2.2),
+        translateY: -78 * (1 - springP),
+        rotationDeg: -9 * (1 - springP),
+        scaleX: 1.24 - 0.24 * springP,
+        scaleY: 1.24 - 0.24 * springP,
+        blurPx: speedBlur * 7,
+      };
+    case 'tilt-card-3d':
+      return {
+        opacity: clamp01(t * 2.1),
+        translateY: 28 * (1 - springP),
+        scaleX: Math.max(0.68, 0.8 + 0.2 * springP),
+        scaleY: Math.max(0.75, 0.88 + 0.12 * springP),
+        rotationDeg: -4 * inv,
+        blurPx: speedBlur * 5,
+      };
+    case 'color-wash-shift':
+      return {
+        opacity: clamp01(t * 2.0),
+        scaleX: 1.05 - 0.05 * p,
+        scaleY: 1.05 - 0.05 * p,
+        blurPx: speedBlur * 8,
+      };
+    case 'trim-paths':
+      return {
+        opacity: clamp01(t * 3.0),
+        clipInset: { top: 0, right: inv, bottom: 0, left: 0 },
+        scaleX: 0.97 + 0.03 * p,
+        scaleY: 0.97 + 0.03 * p,
+      };
+    case 'liquid-blob':
+      return {
+        opacity: clamp01(t * 2.3),
+        scaleX: Math.max(0.35, 0.48 + 0.52 * springP + dampedWave * 0.18),
+        scaleY: Math.max(0.35, 0.56 + 0.44 * springP - dampedWave * 0.16),
+        rotationDeg: -8 * inv,
+        blurPx: speedBlur * 7,
+      };
+    case 'counter-rollup':
+      return {
+        opacity: clamp01(t * 2.5),
+        translateY: 36 * (1 - springP),
+        scaleY: 0.82 + 0.18 * springP,
+        blurPx: speedBlur * 5,
+      };
+    case 'stagger-cascade':
+      return {
+        opacity: clamp01(t * 2.2),
+        translateX: -24 * (1 - springP),
+        translateY: 28 * (1 - springP),
+        scaleX: 0.92 + 0.08 * springP,
+        scaleY: 0.92 + 0.08 * springP,
+        blurPx: speedBlur * 5,
+      };
+    case 'chart-grow':
+      return {
+        opacity: clamp01(t * 2.6),
+        scaleY: Math.max(0.08, springP),
+        translateY: elHeight * 0.5 * (1 - Math.max(0.08, springP)),
+        blurPx: speedBlur * 3,
+      };
+    case 'radial-burst':
+      return {
+        opacity: clamp01(t * 2.4),
+        scaleX: Math.max(0.2, 0.28 + 0.72 * springP),
+        scaleY: Math.max(0.2, 0.28 + 0.72 * springP),
+        rotationDeg: -16 * (1 - springP),
+        blurPx: speedBlur * 8,
+      };
+    case 'pendulum-swing':
+      return {
+        opacity: clamp01(t * 2.3),
+        rotationDeg: -34 * Math.cos(t * Math.PI * 2.2) * Math.exp(-3.2 * t),
+        translateY: -10 * inv,
+        blurPx: speedBlur * 4,
+      };
+    case 'magnetic-snap':
+      return {
+        opacity: clamp01(t * 2.4),
+        translateX: -64 * (1 - springP),
+        scaleX: 1 + 0.1 * speedBlur - dampedWave * 0.08,
+        scaleY: 1 - 0.06 * speedBlur + dampedWave * 0.06,
+        blurPx: speedBlur * 7,
+      };
+    case 'glitch-jitter': {
+      const jitter = t < 0.75 ? Math.sin(t * 72) * (1 - t) * 14 : 0;
+      return {
+        opacity: t < 0.2 ? clamp01(t * 5) : t < 0.32 ? 0.55 : 1,
+        translateX: jitter,
+        translateY: t < 0.75 ? Math.cos(t * 55) * (1 - t) * 5 : 0,
+        blurPx: t < 0.65 ? (1 - t) * 4 : 0,
+      };
+    }
+    case 'stop-motion-boil': {
+      const stepT = Math.floor(t * 6) / 6;
+      return {
+        opacity: clamp01(stepT * 1.5 + 0.2),
+        translateY: 16 * (1 - stepT),
+        rotationDeg: (Math.floor(t * 6) % 2 === 0 ? -2.2 : 2.2) * (1 - stepT),
+        scaleX: 0.92 + 0.08 * stepT,
+        scaleY: 0.92 + 0.08 * stepT,
+      };
+    }
+    case 'neon-flicker': {
+      const flick =
+        t < 0.14 ? 0.1 : t < 0.26 ? 0.9 : t < 0.36 ? 0.2 : t < 0.5 ? 1 : t < 0.6 ? 0.45 : 1;
+      return {
+        opacity: flick,
+        scaleX: 0.98 + 0.02 * p,
+        scaleY: 0.98 + 0.02 * p,
+        blurPx: t < 0.5 ? (1 - flick) * 5 : 0,
+      };
+    }
+    case 'liquid-fill':
+      return {
+        opacity: clamp01(t * 2.8),
+        clipInset: { top: inv, right: 0, bottom: 0, left: 0 },
+        translateY: 14 * inv,
+        scaleX: 1 + dampedWave * 0.05,
+        scaleY: 1 - dampedWave * 0.04,
+      };
     default:
       return { opacity: p };
   }
@@ -604,6 +769,29 @@ function evaluateEmphasis(
         opacity: 0.86 + 0.14 * glowWave,
         scaleX: 1 + glowWave * 0.028,
         scaleY: 1 + glowWave * 0.028,
+      };
+    }
+    case 'breathing-glow': {
+      const breath = 0.5 + 0.5 * Math.sin(w * 0.36);
+      return {
+        opacity: 0.9 + 0.1 * breath,
+        scaleX: 1 + breath * 0.032,
+        scaleY: 1 + breath * 0.032,
+      };
+    }
+    case 'hand-drawn-boil': {
+      const frame = Math.floor(activeElapsedSec * 9) % 4;
+      const dx = frame === 1 ? 1.4 : frame === 2 ? -1.4 : frame === 3 ? 0.8 : -0.6;
+      const dy = frame === 1 ? -1.2 : frame === 2 ? 1.2 : frame === 3 ? 0.6 : -0.6;
+      const rot = frame === 1 ? 0.9 : frame === 2 ? -1.1 : frame === 3 ? 0.6 : -0.5;
+      return { translateX: dx, translateY: dy, rotationDeg: rot };
+    }
+    case 'aggressive-rumble': {
+      const burst = (activeElapsedSec % 1.4) < 0.45 ? 1 : 0;
+      return {
+        translateX: burst * Math.sin(w * 9.5) * 6.5,
+        translateY: burst * Math.cos(w * 11.2) * 3.2,
+        rotationDeg: burst * Math.sin(w * 8.4) * 3.2,
       };
     }
     case 'flip-gentle':
@@ -931,39 +1119,77 @@ export function evaluateSlideTransitionState(
         toScale: 1.022 - 0.022 * p,
         toBlurPx: inv * 4.5,
       };
-    case 'cross-glow':
-    case 'film-flash':
+    case 'morph':
       return {
         ...base,
         fromAlpha: inv,
-        fromScale: 1 + 0.04 * p,
-        fromBlurPx: midPeak * 8,
+        fromScale: 1 + 0.08 * p,
+        fromBlurPx: midPeak * 12,
         toAlpha: clamp01(p * 1.15),
-        toScale: 1.07 - 0.07 * p,
-        toBlurPx: midPeak * 9,
+        toScale: 0.9 + 0.1 * p,
+        toBlurPx: inv * 11,
       };
-    case 'soft-drift':
-    case 'horizon-mist':
+    case 'parallax-slide':
+      return {
+        ...base,
+        fromAlpha: clamp01(1 - p * 0.8),
+        fromDx: -stageW * 0.45 * p,
+        fromScale: 1 - 0.07 * p,
+        fromBlurPx: p * 6,
+        toAlpha: clamp01(p * 1.25),
+        toDx: stageW * inv,
+        toScale: 0.94 + 0.06 * p,
+        toBlurPx: inv * 7,
+      };
+    case 'directional-blur':
       return {
         ...base,
         fromAlpha: inv,
-        fromDx: -stageW * 0.1 * p,
-        fromBlurPx: p * 6,
+        fromDx: -stageW * 0.14 * p,
+        fromBlurPx: midPeak * 18,
         toAlpha: p,
-        toDx: stageW * 0.1 * inv,
-        toScale: 0.96 + 0.04 * p,
-        toBlurPx: inv * 10,
+        toDx: stageW * 0.14 * inv,
+        toBlurPx: inv * 18,
       };
-    case 'push-left':
-    case 'whip-pan':
+    case 'match-cut':
+      return {
+        ...base,
+        fromAlpha: p < 0.5 ? 1 - p * 1.2 : 0,
+        fromScale: 1 + 0.12 * p,
+        fromBlurPx: midPeak * 8,
+        toAlpha: p >= 0.35 ? clamp01((p - 0.35) / 0.45) : 0,
+        toScale: 1.12 - 0.12 * p,
+        toBlurPx: inv * 8,
+      };
+    case 'match-action':
       return {
         ...base,
         fromDx: -stageW * p,
-        fromScale: 1 - 0.04 * midPeak,
-        fromBlurPx: midPeak * (transition === 'whip-pan' ? 14 : 6),
+        fromBlurPx: midPeak * 9,
         toDx: stageW * inv,
-        toScale: 1 - 0.04 * midPeak,
-        toBlurPx: midPeak * (transition === 'whip-pan' ? 16 : 7),
+        toBlurPx: midPeak * 9,
+      };
+    case 'j-cut':
+    case 'l-cut':
+      return {
+        ...base,
+        fromAlpha: inv,
+        fromScale: 1 - 0.02 * p,
+        toAlpha: p,
+        toScale: 1.02 - 0.02 * p,
+        toBlurPx: inv * 4,
+      };
+    case 'push-left':
+    case 'whip-pan':
+    case 'speed-ramp':
+      return {
+        ...base,
+        fromDx: -stageW * p,
+        fromScale: 1 - 0.05 * midPeak,
+        fromBlurPx: midPeak * (transition === 'whip-pan' ? 18 : transition === 'speed-ramp' ? 15 : 6),
+        toDx: stageW * inv,
+        toScale: 1 - 0.05 * midPeak,
+        toBlurPx: midPeak * (transition === 'whip-pan' ? 20 : transition === 'speed-ramp' ? 16 : 7),
       };
     case 'push-right':
       return {
@@ -972,26 +1198,6 @@ export function evaluateSlideTransitionState(
         fromScale: 1 - 0.04 * midPeak,
         fromBlurPx: midPeak * 6,
         toDx: -stageW * inv,
-        toScale: 1 - 0.04 * midPeak,
-        toBlurPx: midPeak * 7,
-      };
-    case 'push-up':
-      return {
-        ...base,
-        fromDy: -stageH * p,
-        fromScale: 1 - 0.04 * midPeak,
-        fromBlurPx: midPeak * 6,
-        toDy: stageH * inv,
-        toScale: 1 - 0.04 * midPeak,
-        toBlurPx: midPeak * 7,
-      };
-    case 'push-down':
-      return {
-        ...base,
-        fromDy: stageH * p,
-        fromScale: 1 - 0.04 * midPeak,
-        fromBlurPx: midPeak * 6,
-        toDy: -stageH * inv,
         toScale: 1 - 0.04 * midPeak,
         toBlurPx: midPeak * 7,
       };
@@ -1007,17 +1213,18 @@ export function evaluateSlideTransitionState(
     case 'wipe-left':
     case 'wipe-diagonal':
     case 'blinds-sweep':
+    case 'kinetic-type-wipe':
+    case 'color-wash':
       return {
         ...base,
-        fromAlpha: 1,
-        toScale: 1.03 - 0.03 * p,
-        toBlurPx: inv * 4,
+        fromAlpha: transition === 'color-wash' ? inv : 1,
+        toScale: 1.04 - 0.04 * p,
+        toBlurPx: inv * (transition === 'kinetic-type-wipe' ? 7 : 4),
         clipMode: 'wipe-left',
         toClipProgress: p,
       };
     case 'curtain-split':
     case 'cinema-iris':
-    case 'diamond-bloom':
     case 'doorway-open':
       return {
         ...base,
@@ -1042,27 +1249,24 @@ export function evaluateSlideTransitionState(
       };
     case 'zoom':
     case 'zoom-through':
-    case 'rotate-zoom':
+    case 'canvas-zoom':
+    case 'depth-push':
+    case 'whip-zoom-bw':
+    case 'spin-swirl':
     case 'vortex-portal':
       return {
         ...base,
-        fromAlpha: inv,
-        fromScale: 1 + (transition === 'zoom-through' ? 0.3 : 0.12) * p,
-        fromBlurPx: p * 9,
-        toAlpha: clamp01(p * 1.15),
-        toScale: (transition === 'zoom-through' ? 1.38 : 0.78) + (transition === 'zoom-through' ? -0.38 : 0.22) * p,
-        toBlurPx: inv * 10,
-      };
-    case 'blur-morph':
-    case 'depth-focus':
-      return {
-        ...base,
-        fromAlpha: inv,
-        fromBlurPx: p * 16,
-        fromScale: 1 + 0.08 * p,
-        toAlpha: p,
-        toBlurPx: inv * 16,
-        toScale: 0.9 + 0.1 * p,
+        fromAlpha: transition === 'whip-zoom-bw' ? clamp01(1 - t * 2.2) : inv,
+        fromScale: 1 + (transition === 'zoom-through' || transition === 'depth-push' ? 0.34 : 0.15) * p,
+        fromBlurPx: p * (transition === 'whip-zoom-bw' ? 14 : 10),
+        toAlpha: transition === 'whip-zoom-bw' ? clamp01((t - 0.4) * 1.9) : clamp01(p * 1.15),
+        toScale:
+          transition === 'zoom-through' || transition === 'depth-push'
+            ? 1.42 - 0.42 * p
+            : transition === 'canvas-zoom'
+            ? 0.68 + 0.32 * p
+            : 0.78 + 0.22 * p,
+        toBlurPx: inv * 11,
       };
     case 'cube-spin':
     case 'card-flip':
@@ -1114,17 +1318,26 @@ export function computeVideoAudioMixPlan(
 
     let hasActiveNarration = false;
 
-    // 1. Slide Narration Audio
+    // 1. Slide Narration Audio (honors J-Cut audio pre-lead & L-Cut audio carryover)
     if (slide.audio?.src && !slide.audio.muted) {
       const safeSrc = sanitizeSafeAudioSrc(slide.audio.src);
       if (safeSrc) {
         hasActiveNarration = true;
         const offset = Math.max(0, slide.audio.startTime ?? 0);
-        const startSec = ps.startSec + Math.min(offset, Math.max(0, ps.durationSec - 0.1));
+        const jCutLead = ps.transition === 'j-cut' && i > 0 ? 0.35 : 0;
+        const nextSlidePlan = planSlides[i + 1];
+        const lCutCarry = nextSlidePlan?.transition === 'l-cut' ? 0.35 : 0;
+        const startSec = Math.max(
+          0,
+          ps.startSec + Math.min(offset, Math.max(0, ps.durationSec - 0.1)) - jCutLead
+        );
         const maxDur = slide.audio.durationSeconds
-          ? Math.min(slide.audio.durationSeconds, ps.startSec + ps.durationSec - startSec)
-          : ps.startSec + ps.durationSec - startSec;
-        const endSec = Math.min(ps.startSec + ps.durationSec, startSec + Math.max(0.1, maxDur));
+          ? Math.min(slide.audio.durationSeconds, ps.startSec + ps.durationSec + lCutCarry - startSec)
+          : ps.startSec + ps.durationSec + lCutCarry - startSec;
+        const endSec = Math.min(
+          ps.startSec + ps.durationSec + lCutCarry,
+          startSec + Math.max(0.1, maxDur)
+        );
         segments.push({
           id: `narration-${slide.id}`,
           kind: 'narration',
@@ -1134,8 +1347,8 @@ export function computeVideoAudioMixPlan(
           trimStartSec: Math.max(0, slide.audio.trimStart ?? 0),
           gain: Math.max(0, Math.min(1, slide.audio.volume ?? 0.9)),
           loop: Boolean(slide.audio.loop),
-          fadeInSec: 0.05,
-          fadeOutSec: 0.12,
+          fadeInSec: jCutLead > 0 ? 0.22 : 0.05,
+          fadeOutSec: lCutCarry > 0 ? 0.24 : 0.12,
           slideIndex: i,
         });
       }

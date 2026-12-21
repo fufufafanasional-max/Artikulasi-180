@@ -50,6 +50,7 @@ function describeTrigger(trigger: SlideTrigger, slide: Slide, course: Course): s
     'hide-layer': 'Sembunyikan layer',
     'change-state': 'Ubah state objek',
     'set-variable': 'Atur variabel',
+    'play-sfx': 'Putar Sound Effect',
     'complete-course': 'Tandai kursus selesai',
   };
 
@@ -73,6 +74,8 @@ function describeTrigger(trigger: SlideTrigger, slide: Slide, course: Course): s
     targetDesc = tLayer ? ` "${tLayer.name}"` : '';
   } else if (trigger.action === 'set-variable' && trigger.variableName) {
     targetDesc = ` ${trigger.variableName} = ${String(trigger.variableValue ?? trigger.value ?? '')}`;
+  } else if (trigger.action === 'play-sfx' && (trigger.sfxId || trigger.targetId)) {
+    targetDesc = ` "${trigger.sfxId || trigger.targetId}"`;
   } else if (trigger.url) {
     targetDesc = ` (${trigger.url})`;
   }

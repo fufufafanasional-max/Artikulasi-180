@@ -25,10 +25,22 @@ import {
   SlideCuePoint,
   SlideLayer,
   SlideMasterConfig,
+  SlideSfxCue,
   SlideTransitionType,
   SlideTrigger,
+  SoundEffectTrigger,
+  TriggerAction,
 } from './types/course';
+import { getSoundEffectMeta } from './utils/soundEffects';
 import { createMotionPathFromPreset, MOTION_PATH_PRESETS } from './utils/motionPaths';
+import {
+  loadMotionPreferences,
+  MotionKind,
+  MotionPreferencesState,
+  recordMotionUsage,
+  saveMotionPreferences,
+  toggleMotionFavorite,
+} from './utils/motionPreferences';
 import {
   createDefaultQuizData,
   extractInheritedSlideDesign,
@@ -222,6 +234,25 @@ export default function App() {
   const [copiedAnimation, setCopiedAnimation] = useState<ElementAnimation | null>(null);
   const [isAnimationPainterActive, setIsAnimationPainterActive] = useState(false);
   const [recentColors, setRecentColors] = useState<string[]>([]);
+  const [motionPrefs, setMotionPrefs] = useState<MotionPreferencesState>(() =>
+    loadMotionPreferences()
+  );
+  const handleTrackMotionUsage = useCallback((kind: MotionKind, id: string) => {
+    if (!id || id === 'none') return;
+    setMotionPrefs((prev) => {
+      const next = recordMotionUsage(prev, kind, id);
+      saveMotionPreferences(next);
+      return next;
+    });
+  }, []);
+  const handleToggleMotionFavorite = useCallback((kind: MotionKind, id: string) => {
+    if (!id || id === 'none') return;
+    setMotionPrefs((prev) => {
+      const next = toggleMotionFavorite(prev, kind, id);
+      saveMotionPreferences(next);
+      return next;
+    });
+  }, []);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [zoomOverride, setZoomOverride] = useState<number | null>(null);
   const [fitScale, setFitScale] = useState(0.85);
@@ -277,6 +308,10 @@ export default function App() {
   const [showPptxModal, setShowPptxModal] = useState(false);
   const [triggerWizardSlideId, setTriggerWizardSlideId] = useState<string | null>(null);
   const [editingTrigger, setEditingTrigger] = useState<SlideTrigger | null>(null);
+  const [triggerWizardDefaults, setTriggerWizardDefaults] = useState<{
+    action?: TriggerAction;
+    sfxId?: string;
+  } | null>(null);
   const [showVariablesModal, setShowVariablesModal] = useState(false);
   const [showVideoInsertModal, setShowVideoInsertModal] = useState(false);
   const [showQuestionBank, setShowQuestionBank] = useState(false);
@@ -1253,7 +1288,7 @@ export default function App() {
         delayMs: 0,
       },
       soundEffect: {
-        sfxId: 'ui-pop-soft',
+        sfxId: 'bubble-pop',
         trigger: 'on-appear',
         volume: 0.7,
       },
@@ -1297,6 +1332,25 @@ export default function App() {
 
   const handleUpdateElement = useCallback(
     (elementId: string, patch: Partial<CanvasElement>) => {
+      if (patch.animation) {
+        const currentSlide = courseRef.current.slides.find((s) => s.id === activeSlideId);
+        const currentLayer = currentSlide?.layers.find((l) => l.id === activeLayer.id);
+        const prevEl = currentLayer?.elements.find((e) => e.id === elementId);
+        if (
+          patch.animation.entrance &&
+          patch.animation.entrance !== 'none' &&
+          patch.animation.entrance !== prevEl?.animation?.entrance
+        ) {
+          handleTrackMotionUsage('entrance', patch.animation.entrance);
+        }
+        if (
+          patch.animation.emphasis &&
+          patch.animation.emphasis !== 'none' &&
+          patch.animation.emphasis !== prevEl?.animation?.emphasis
+        ) {
+          handleTrackMotionUsage('emphasis', patch.animation.emphasis);
+        }
+      }
       const patchKeys = Object.keys(patch).sort().join(',');
       updateActiveSlide(
         (slide) => ({
@@ -1315,7 +1369,7 @@ export default function App() {
         `el:${elementId}:${patchKeys}`
       );
     },
-    [activeLayer.id, updateActiveSlide]
+    [activeLayer.id, activeSlideId, handleTrackMotionUsage, updateActiveSlide]
   );
 
   const handleUpdateElementsBatch = useCallback(
@@ -1476,6 +1530,38 @@ export default function App() {
       updateActiveSlide((slide) => ({ ...slide, cuePoints }));
     },
     [updateActiveSlide]
+  );
+
+  const handleUpdateSlideSfxCues = useCallback(
+    (sfxCues: SlideSfxCue[]) => {
+      updateActiveSlide((slide) => ({ ...slide, sfxCues }));
+    },
+    [updateActiveSlide]
+  );
+
+  const handleApplyObjectSfx = useCallback(
+    (sfxId: string, trigger: SoundEffectTrigger) => {
+      if (!selectedElementId) {
+        notify('Pilih objek di kanvas terlebih dahulu untuk memasang Sound Effect.');
+        return;
+      }
+      const targetEl = activeLayer.elements.find((e) => e.id === selectedElementId);
+      const meta = getSoundEffectMeta(sfxId);
+      const currentVol = targetEl?.soundEffect?.volume ?? 0.85;
+      handleUpdateElement(selectedElementId, {
+        soundEffect: {
+          sfxId: meta?.id || sfxId,
+          trigger,
+          volume: currentVol,
+        },
+      });
+      notify(
+        `SFX "${meta?.name || sfxId}" dipasang pada "${targetEl?.name || 'Objek'}" (${
+          trigger === 'on-click' ? 'saat diklik' : trigger === 'both' ? 'muncul & klik' : 'saat muncul'
+        }).`
+      );
+    },
+    [activeLayer.elements, handleUpdateElement, notify, selectedElementId]
   );
 
   const registerMediaAsset = useCallback(
@@ -2264,6 +2350,53 @@ export default function App() {
       }));
     },
     [updateActiveSlide]
+  );
+
+  const handleUpdateLayerSfxCues = useCallback(
+    (layerId: string, sfxCues: SlideSfxCue[]) => {
+      updateActiveSlide((slide) => ({
+        ...slide,
+        layers: slide.layers.map((l) => (l.id === layerId ? { ...l, sfxCues } : l)),
+      }));
+    },
+    [updateActiveSlide]
+  );
+
+  const handleAddManualTimelineSfx = useCallback(
+    (sfxId: string) => {
+      const meta = getSoundEffectMeta(sfxId);
+      const isOverlay = activeLayer.kind !== 'base';
+      const maxDur = Math.max(
+        1,
+        isOverlay ? activeLayer.duration ?? activeSlide.duration ?? 10 : activeSlide.duration ?? 10
+      );
+      const timeSec = Number(Math.max(0, Math.min(maxDur - 0.1, playheadTime)).toFixed(2));
+      const newCue: SlideSfxCue = {
+        id: `sfxcue-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+        sfxId: meta?.id || sfxId,
+        timeSec,
+        volume: 0.85,
+        label: meta?.name || sfxId,
+      };
+      if (isOverlay) {
+        updateActiveSlide((slide) => ({
+          ...slide,
+          layers: slide.layers.map((l) =>
+            l.id === activeLayer.id
+              ? { ...l, sfxCues: [...(l.sfxCues ?? []), newCue].sort((a, b) => a.timeSec - b.timeSec) }
+              : l
+          ),
+        }));
+      } else {
+        updateActiveSlide((slide) => ({
+          ...slide,
+          sfxCues: [...(slide.sfxCues ?? []), newCue].sort((a, b) => a.timeSec - b.timeSec),
+        }));
+      }
+      setIsTimelineCollapsed(false);
+      notify(`SFX "${meta?.name || sfxId}" ditambahkan ke Timeline di ${timeSec.toFixed(1)}s.`);
+    },
+    [activeLayer, activeSlide.duration, notify, playheadTime, updateActiveSlide]
   );
 
   const handleCopyStyle = useCallback(
@@ -4032,7 +4165,20 @@ export default function App() {
             layerId: activeLayer.id,
           }));
         }}
-        onOpenTriggerWizard={() => setTriggerWizardSlideId(activeSlide.id)}
+        onOpenTriggerWizard={() => {
+          setEditingTrigger(null);
+          setTriggerWizardDefaults(null);
+          setTriggerWizardSlideId(activeSlide.id);
+        }}
+        onAddTimelineSfx={handleAddManualTimelineSfx}
+        onApplyObjectSfx={handleApplyObjectSfx}
+        onOpenTriggerWizardWithSfx={(sfxId) => {
+          setEditingTrigger(null);
+          setTriggerWizardDefaults({ action: 'play-sfx', sfxId });
+          setTriggerWizardSlideId(activeSlide.id);
+        }}
+        selectedElementName={selectedElement?.name ?? null}
+        playheadTime={playheadTime}
         onOpenVariables={() => setShowVariablesModal(true)}
         onChangeSlideBg={(color) => {
           const isGrad = color.includes('gradient');
@@ -4179,10 +4325,14 @@ export default function App() {
         currentSlidePattern={activeSlide.backgroundPattern ?? 'none'}
         currentSlideThemeDecor={activeSlide.themeDecor ?? 'none'}
         currentSlideTransition={activeSlide.transition ?? 'none'}
-        onChangeSlideTransition={(transition: SlideTransitionType) =>
-          updateActiveSlide((s) => ({ ...s, transition }))
-        }
+        motionPrefs={motionPrefs}
+        onToggleMotionFavorite={handleToggleMotionFavorite}
+        onChangeSlideTransition={(transition: SlideTransitionType) => {
+          handleTrackMotionUsage('transition', transition);
+          updateActiveSlide((s) => ({ ...s, transition }));
+        }}
         onApplyTransitionToAllSlides={(transition: SlideTransitionType) => {
+          handleTrackMotionUsage('transition', transition);
           commitCourse((prev) => ({
             ...prev,
             updatedAt: new Date().toISOString(),
@@ -4488,6 +4638,7 @@ export default function App() {
                   onToggleTimelineCollapsed={() => setIsTimelineCollapsed((v) => !v)}
                   onOpenTriggerWizard={() => {
                     setEditingTrigger(null);
+                    setTriggerWizardDefaults(null);
                     setTriggerWizardSlideId(activeSlide.id);
                   }}
                   onAddElement={handleAddElement}
@@ -4502,6 +4653,8 @@ export default function App() {
                   onReorderElements={handleReorderElements}
                   onUpdateCuePoints={handleUpdateSlideCuePoints}
                   onUpdateLayerCuePoints={handleUpdateLayerCuePoints}
+                  onUpdateSfxCues={handleUpdateSlideSfxCues}
+                  onUpdateLayerSfxCues={handleUpdateLayerSfxCues}
                   onUpdateSlideNotes={(notes) =>
                     updateActiveSlide((s) => ({ ...s, notes }), 'slide-notes')
                   }
@@ -4595,7 +4748,13 @@ export default function App() {
                   ),
                 }));
               }}
-              onUpdateLayer={handleUpdateLayer}
+              onUpdateLayer={(layerId, patch) => {
+                if (patch.transitionIn && patch.transitionIn !== 'none') {
+                  handleTrackMotionUsage('transition', patch.transitionIn);
+                }
+                handleUpdateLayer(layerId, patch);
+              }}
+              motionPrefs={motionPrefs}
               onLinkElementToLayer={handleLinkElementToLayer}
               selectedElement={selectedElement}
               selectedElements={selectedElements}
@@ -4837,12 +4996,14 @@ export default function App() {
 
       {triggerWizardSlideId && (
         <TriggerWizardModal
-          key={editingTrigger?.id || 'new-trigger'}
+          key={`${editingTrigger?.id || 'new-trigger'}-${triggerWizardDefaults?.action || ''}-${triggerWizardDefaults?.sfxId || ''}`}
           slide={course.slides.find((s) => s.id === triggerWizardSlideId) ?? activeSlide}
           allScenes={course.scenes}
           allSlides={course.slides}
           variables={course.variables}
           defaultSourceElementId={selectedElementId}
+          defaultAction={triggerWizardDefaults?.action}
+          defaultSfxId={triggerWizardDefaults?.sfxId}
           editingTrigger={editingTrigger}
           onAddTrigger={(trg) => {
             const targetId = triggerWizardSlideId;
@@ -4885,6 +5046,7 @@ export default function App() {
           onClose={() => {
             setTriggerWizardSlideId(null);
             setEditingTrigger(null);
+            setTriggerWizardDefaults(null);
           }}
         />
       )}

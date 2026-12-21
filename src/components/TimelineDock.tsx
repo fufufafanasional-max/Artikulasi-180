@@ -24,6 +24,7 @@ import {
   Plus,
   Music,
   Layers,
+  AudioLines,
 } from 'lucide-react';
 import {
   CanvasElement,
@@ -32,7 +33,13 @@ import {
   SlideAudio,
   SlideCuePoint,
   SlideLayer,
+  SlideSfxCue,
 } from '../types/course';
+import {
+  SOUND_EFFECT_CATALOG,
+  getSoundEffectMeta,
+  playSoundEffect,
+} from '../utils/soundEffects';
 import {
   clampVolume,
   computeEffectiveMusicVolume,
@@ -68,6 +75,8 @@ interface TimelineDockProps {
   onUpdateSlideNotes: (notes: string) => void;
   onUpdateCuePoints?: (cuePoints: SlideCuePoint[]) => void;
   onUpdateLayerCuePoints?: (layerId: string, cuePoints: SlideCuePoint[]) => void;
+  onUpdateSfxCues?: (sfxCues: SlideSfxCue[]) => void;
+  onUpdateLayerSfxCues?: (layerId: string, sfxCues: SlideSfxCue[]) => void;
   onConvertNotesToAudio?: () => void;
   playheadTime: number;
   onChangePlayhead: (t: number) => void;
@@ -117,6 +126,8 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
   onUpdateSlideNotes,
   onUpdateCuePoints,
   onUpdateLayerCuePoints,
+  onUpdateSfxCues,
+  onUpdateLayerSfxCues,
   onConvertNotesToAudio,
   playheadTime,
   onChangePlayhead,
@@ -138,6 +149,8 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
   const [dragOverRowIdx, setDragOverRowIdx] = useState<number | null>(null);
   const [waveformPeaks, setWaveformPeaks] = useState<number[]>([]);
   const [activeCueMenuId, setActiveCueMenuId] = useState<string | null>(null);
+  const [sfxPickerOpen, setSfxPickerOpen] = useState(false);
+  const [activeSfxCueId, setActiveSfxCueId] = useState<string | null>(null);
   const isCustomLayerTarget = activeLayer.kind !== 'base';
   const totalSec = isCustomLayerTarget
     ? Math.max(5, Math.round(activeLayer.duration || slide.duration || 10))
@@ -194,10 +207,23 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
       onUpdateCuePoints?.(nextCues);
     }
   };
+  const canUpdateSfxCues = isCustomLayerTarget
+    ? Boolean(onUpdateLayerSfxCues)
+    : Boolean(onUpdateSfxCues);
+  const applyTargetSfxCues = (nextCues: SlideSfxCue[]) => {
+    const sorted = [...nextCues].sort((a, b) => a.timeSec - b.timeSec);
+    if (isCustomLayerTarget) {
+      onUpdateLayerSfxCues?.(activeLayer.id, sorted);
+    } else {
+      onUpdateSfxCues?.(sorted);
+    }
+  };
   const safeAudioSrc = sanitizeSafeAudioSrc(targetAudio?.src);
   const cuePoints = sortCuePoints(
     isCustomLayerTarget ? (activeLayer.cuePoints ?? []) : (slide.cuePoints ?? [])
   );
+  const sfxCues = [...(isCustomLayerTarget ? (activeLayer.sfxCues ?? []) : (slide.sfxCues ?? []))]
+    .sort((a, b) => a.timeSec - b.timeSec);
 
   // Compute effective audio clip timing (offset + trimStart/trimEnd)
   const audioRawDur = targetAudio?.durationSeconds || totalSec;
@@ -414,6 +440,91 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
     if (!canUpdateCuePoints) return;
     applyTargetCuePoints(cuePoints.filter((c) => c.id !== cueId));
     if (activeCueMenuId === cueId) setActiveCueMenuId(null);
+  };
+
+  const handleAddManualSfxCue = (sfxId: string) => {
+    if (!canUpdateSfxCues) return;
+    const meta = getSoundEffectMeta(sfxId);
+    const t = Number(Math.max(0, Math.min(Math.max(0, totalSec - 0.1), playheadTime)).toFixed(1));
+    const newCue: SlideSfxCue = {
+      id: `sfx-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      sfxId,
+      timeSec: t,
+      volume: 0.8,
+      label: meta?.label ?? sfxId,
+    };
+    playSoundEffect(sfxId, 0.8);
+    applyTargetSfxCues([...sfxCues, newCue]);
+    setSfxPickerOpen(false);
+    setActiveSfxCueId(newCue.id);
+  };
+
+  const handleDeleteManualSfxCue = (cueId: string) => {
+    if (!canUpdateSfxCues) return;
+    applyTargetSfxCues(sfxCues.filter((c) => c.id !== cueId));
+    if (activeSfxCueId === cueId) setActiveSfxCueId(null);
+  };
+
+  const handleSfxCuePointerDown = (
+    e: React.PointerEvent<HTMLDivElement>,
+    cue: SlideSfxCue
+  ) => {
+    if (!canUpdateSfxCues) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const trackParent = e.currentTarget.parentElement;
+    if (!trackParent) return;
+    const trackWidth = trackParent.getBoundingClientRect().width;
+    if (trackWidth <= 0) return;
+
+    const startClientX = e.clientX;
+    const origTime = Math.max(0, cue.timeSec);
+    const meta = getSoundEffectMeta(cue.sfxId);
+    const dur = meta?.durationSec ?? 0.35;
+    let moved = false;
+
+    setActiveTrackDrag({
+      elId: `sfx:${cue.id}`,
+      mode: 'move',
+      startSec: origTime,
+      endSec: Number(Math.min(totalSec, origTime + dur).toFixed(1)),
+    });
+
+    const handleMove = (moveEvent: PointerEvent) => {
+      const dx = moveEvent.clientX - startClientX;
+      if (Math.abs(dx) > 3) moved = true;
+      const deltaSec = (dx / trackWidth) * totalSec;
+      const maxStart = Math.max(0, totalSec - 0.1);
+      const rawStart = Number(Math.max(0, Math.min(maxStart, origTime + deltaSec)).toFixed(1));
+      const nextStart = moveEvent.altKey
+        ? rawStart
+        : Math.min(maxStart, findNearestCuePointSec(rawStart, cuePoints, 0.25).snappedSec);
+
+      setActiveTrackDrag({
+        elId: `sfx:${cue.id}`,
+        mode: 'move',
+        startSec: nextStart,
+        endSec: Number(Math.min(totalSec, nextStart + dur).toFixed(1)),
+      });
+      applyTargetSfxCues(
+        sfxCues.map((c) => (c.id === cue.id ? { ...c, timeSec: nextStart } : c))
+      );
+    };
+
+    const handleUp = () => {
+      setActiveTrackDrag(null);
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleUp);
+      if (!moved) {
+        playSoundEffect(cue.sfxId, cue.volume ?? 0.8);
+        setActiveSfxCueId((prev) => (prev === cue.id ? null : cue.id));
+      }
+    };
+
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleUp);
   };
 
   const handleSnapSelectedToCue = (cueSec: number) => {
@@ -1005,6 +1116,30 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                 )}
               </button>
             )}
+            {canUpdateSfxCues && (
+              <button
+                type="button"
+                data-testid="timeline-add-sfx-btn"
+                onClick={() => {
+                  setSfxPickerOpen((v) => !v);
+                  setActiveCueMenuId(null);
+                }}
+                title={`Sisipkan Sound Effect manual di detik ${playheadTime.toFixed(1)}s`}
+                className={`flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                  sfxPickerOpen
+                    ? 'border-violet-500 bg-violet-600 text-white shadow-2xs'
+                    : 'border-violet-300 bg-violet-50 hover:bg-violet-100 text-violet-900'
+                }`}
+              >
+                <AudioLines className={`w-2.5 h-2.5 ${sfxPickerOpen ? 'text-white' : 'text-violet-600'}`} />
+                <span>+ SFX</span>
+                {sfxCues.length > 0 && (
+                  <span className={`font-mono text-[9.5px] tabular-nums ${sfxPickerOpen ? 'text-violet-100' : 'text-violet-700'}`}>
+                    ({sfxCues.length})
+                  </span>
+                )}
+              </button>
+            )}
           </div>
         )}
 
@@ -1117,6 +1252,60 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
           )}
         </div>
       </div>
+
+      {/* Floating Quick 11-SFX Picker for Manual Timeline Insertion */}
+      {sfxPickerOpen && canUpdateSfxCues && (
+        <div
+          data-testid="timeline-sfx-picker"
+          className="relative z-40 border-b border-violet-200 bg-violet-50/95 px-3 py-2 flex flex-col gap-1.5 shadow-sm"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-violet-950">
+              <AudioLines className="w-3.5 h-3.5 text-violet-600" />
+              <span>Sisipkan Sound Effect Manual di Detik {playheadTime.toFixed(1)}s</span>
+              <span className="text-[10px] font-normal text-violet-700 hidden sm:inline">
+                (Klik nama untuk sisipkan · Klik ikon putar untuk preview)
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSfxPickerOpen(false)}
+              aria-label="Tutup pemilih SFX timeline"
+              className="p-0.5 rounded text-violet-600 hover:bg-violet-200/70"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {SOUND_EFFECT_CATALOG.map((sfx) => (
+              <div
+                key={sfx.id}
+                className="inline-flex items-center rounded-md border border-violet-200 bg-white overflow-hidden shadow-2xs hover:border-violet-400 transition-colors"
+              >
+                <button
+                  type="button"
+                  onClick={() => playSoundEffect(sfx.id, 0.85)}
+                  title={`Dengar ${sfx.name}`}
+                  aria-label={`Dengar ${sfx.name}`}
+                  className="px-1.5 py-1 text-violet-600 hover:bg-violet-50 border-r border-violet-100"
+                >
+                  <Play className="w-2.5 h-2.5 fill-current" />
+                </button>
+                <button
+                  type="button"
+                  data-testid={`timeline-sfx-option-${sfx.id}`}
+                  onClick={() => handleAddManualSfxCue(sfx.id)}
+                  title={`${sfx.name} (${sfx.durationRangeLabel}) — ${sfx.description}`}
+                  className="px-2 py-1 text-[10.5px] font-semibold text-slate-800 hover:bg-violet-600 hover:text-white transition-colors flex items-center gap-1"
+                >
+                  <span>{sfx.label}</span>
+                  <span className="text-[9px] opacity-65 font-mono">{sfx.durationRangeLabel}</span>
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Tab Body */}
       {!isCollapsed && dockTab === 'timeline' && (
@@ -1336,6 +1525,12 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                           {el.type === 'audio' && (
                             <Volume2 className="w-3 h-3 text-emerald-600 shrink-0" />
                           )}
+                          {el.soundEffect?.sfxId && (
+                            <AudioLines
+                              className="w-3 h-3 text-violet-500 shrink-0"
+                              aria-label={`SFX: ${getSoundEffectMeta(el.soundEffect.sfxId)?.label ?? el.soundEffect.sfxId}`}
+                            />
+                          )}
                           <span className="truncate">{el.name}</span>
                         </button>
                       )}
@@ -1522,6 +1717,124 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                   </div>
                 );
               })
+            )}
+
+            {/* Dedicated Manual Sound Effects (SFX) Track */}
+            {sfxCues.length > 0 && (
+              <div
+                data-testid="timeline-sfx-track"
+                className="h-8 flex items-center bg-violet-50/75 border-t border-violet-200/80"
+              >
+                <div className="w-36 sm:w-44 px-1.5 sm:px-2 flex items-center justify-between gap-1 border-r border-slate-200 shrink-0 h-full">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <AudioLines className="w-3.5 h-3.5 text-violet-600 shrink-0" />
+                    <span className="text-[11px] font-semibold text-violet-950 truncate">
+                      Sound Effect ({sfxCues.length})
+                    </span>
+                  </div>
+                  {canUpdateSfxCues && (
+                    <button
+                      type="button"
+                      onClick={() => setSfxPickerOpen((v) => !v)}
+                      title="Tambah Sound Effect manual di playhead saat ini"
+                      aria-label="Tambah Sound Effect di timeline"
+                      className="p-0.5 rounded bg-violet-100 hover:bg-violet-200 text-violet-700 shrink-0"
+                    >
+                      <Plus className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex-1 pr-7 sm:pr-8 h-full min-w-0 touch-none">
+                  <div
+                    onPointerDown={(e) => {
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                      seekPlayheadAndAudio(ratio * totalSec);
+                    }}
+                    className="relative w-full h-full flex items-center"
+                  >
+                    {sfxCues.map((cue) => {
+                      const meta = getSoundEffectMeta(cue.sfxId);
+                      const leftPct = Math.max(0, Math.min(96, (cue.timeSec / totalSec) * 100));
+                      const durPct = Math.max(4, ((meta?.durationSec ?? 0.4) / totalSec) * 100);
+                      const isDraggingThis = activeTrackDrag?.elId === `sfx:${cue.id}`;
+                      const isOpenMenu = activeSfxCueId === cue.id;
+                      return (
+                        <div
+                          key={cue.id}
+                          style={{
+                            left: `${leftPct}%`,
+                            width: `${Math.min(100 - leftPct, durPct)}%`,
+                            minWidth: '132px',
+                          }}
+                          className="absolute h-6 flex items-center z-10"
+                        >
+                          <div
+                            data-testid={`timeline-sfx-cue-${cue.id}`}
+                            onPointerDown={(e) => handleSfxCuePointerDown(e, cue)}
+                            title={`${meta?.name ?? cue.sfxId} di ${cue.timeSec.toFixed(1)}s — Tarik untuk geser detik · Klik untuk preview`}
+                            className={`w-full h-6 rounded-md px-1.5 flex items-center justify-between gap-1 text-[10px] font-semibold text-white shadow-2xs select-none transition-all ${
+                              isDraggingThis
+                                ? 'bg-violet-700 ring-2 ring-amber-400 cursor-grabbing z-20'
+                                : isOpenMenu
+                                ? 'bg-violet-700 ring-2 ring-violet-300 cursor-grab z-20'
+                                : 'bg-violet-600/95 hover:bg-violet-700 cursor-grab'
+                            }`}
+                          >
+                            <span className="truncate flex items-center gap-1 min-w-0">
+                              <AudioLines className="w-2.5 h-2.5 shrink-0 opacity-90" />
+                              <span className="truncate">{meta?.label ?? cue.label ?? cue.sfxId}</span>
+                            </span>
+                            <span className="text-[9px] font-mono opacity-85 shrink-0">
+                              {cue.timeSec.toFixed(1)}s
+                            </span>
+                            {canUpdateSfxCues && (
+                              <button
+                                type="button"
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDeleteManualSfxCue(cue.id);
+                                }}
+                                aria-label={`Hapus SFX ${meta?.label ?? cue.sfxId}`}
+                                title="Hapus SFX ini dari timeline"
+                                className="p-0.5 rounded hover:bg-white/20 shrink-0"
+                              >
+                                <X className="w-2.5 h-2.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {/* Cue Point Guidelines */}
+                    {cuePoints.map((cp) => (
+                      <div
+                        key={cp.id}
+                        style={{ left: `${(cp.timeSec / totalSec) * 100}%` }}
+                        className="absolute top-0 bottom-0 border-l-2 border-amber-400 pointer-events-none z-10"
+                      />
+                    ))}
+
+                    {/* Playhead Vertical Line */}
+                    <div
+                      style={{ left: `${(playheadTime / totalSec) * 100}%` }}
+                      onPointerDown={handlePlayheadScrubStart}
+                      className="absolute top-0 bottom-0 -translate-x-1/2 w-3 cursor-ew-resize z-20 flex justify-center group"
+                    >
+                      <span
+                        className={`w-0.5 h-full transition-colors ${
+                          isScrubbingPlayhead
+                            ? 'bg-sky-400 w-[2px]'
+                            : 'bg-sky-500 group-hover:bg-sky-400 group-hover:w-[2px]'
+                        }`}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
             )}
 
             {/* Storyline Editable Audio Track Row (Base Slide OR Active Custom Layer) */}

@@ -1060,7 +1060,7 @@ export const PreviewPlayerModal: React.FC<PreviewPlayerModalProps> = ({
     firedPreviewSfxRef.current.clear();
   }, [currentSlide?.id, activeLayerId, replayNonce, showSummary]);
 
-  // Play per-object on-appear SFX when slideElapsedSec crosses element startTime
+  // Play per-object on-appear SFX AND manual slide/layer SFX cues when slideElapsedSec crosses timestamps
   useEffect(() => {
     if (!currentSlide || showSummary || masterMuted) return;
     const visibleLayers = currentSlide.layers.filter(
@@ -1078,11 +1078,29 @@ export const PreviewPlayerModal: React.FC<PreviewPlayerModalProps> = ({
         const key = `${currentSlide.id}:${ly.id}:${el.id}`;
         if (slideElapsedSec >= startSec && !firedPreviewSfxRef.current.has(key)) {
           firedPreviewSfxRef.current.add(key);
-          playSoundEffect(sfx.sfxId, sfx.volume ?? 0.75);
+          playSoundEffect(sfx.sfxId, (sfx.volume ?? 0.75) * masterVolume);
+        }
+      }
+      if (ly.kind !== 'base' && Array.isArray(ly.sfxCues)) {
+        for (const cue of ly.sfxCues) {
+          const cueKey = `${currentSlide.id}:layer-sfx:${ly.id}:${cue.id}`;
+          if (slideElapsedSec >= cue.timeSec && !firedPreviewSfxRef.current.has(cueKey)) {
+            firedPreviewSfxRef.current.add(cueKey);
+            playSoundEffect(cue.sfxId, (cue.volume ?? 0.8) * masterVolume);
+          }
         }
       }
     }
-  }, [slideElapsedSec, currentSlide, activeLayerId, showSummary, masterMuted]);
+    if (Array.isArray(currentSlide.sfxCues)) {
+      for (const cue of currentSlide.sfxCues) {
+        const cueKey = `${currentSlide.id}:slide-sfx:${cue.id}`;
+        if (slideElapsedSec >= cue.timeSec && !firedPreviewSfxRef.current.has(cueKey)) {
+          firedPreviewSfxRef.current.add(cueKey);
+          playSoundEffect(cue.sfxId, (cue.volume ?? 0.8) * masterVolume);
+        }
+      }
+    }
+  }, [slideElapsedSec, currentSlide, activeLayerId, showSummary, masterMuted, masterVolume]);
 
   // Mark slide as completed once lock criteria are satisfied
   useEffect(() => {
@@ -1535,6 +1553,18 @@ export const PreviewPlayerModal: React.FC<PreviewPlayerModalProps> = ({
 
     for (const trg of triggers) {
       if (!evaluateTriggerCondition(trg.condition, workingVars)) continue;
+
+      if (trg.action === 'play-sfx') {
+        const sfxToPlay = trg.sfxId || trg.targetId;
+        if (!masterMuted && sfxToPlay) {
+          playSoundEffect(sfxToPlay, (trg.sfxVolume ?? 0.8) * masterVolume);
+        }
+        continue;
+      }
+
+      if (!masterMuted && trg.sfxId) {
+        playSoundEffect(trg.sfxId, (trg.sfxVolume ?? 0.8) * masterVolume);
+      }
 
       if (trg.action === 'jump-slide' && trg.targetId) {
         const idx = course.slides.findIndex((s) => s.id === trg.targetId);

@@ -906,11 +906,13 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                     className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm bg-white"
                   >
                     <option value="slide-setting">Ikuti Transisi Masing-Masing Slide (Default Fade)</option>
+                    <option value="morph">Morph Transition</option>
+                    <option value="parallax-slide">Parallax Slide</option>
+                    <option value="whip-pan">Whip Pan (Swish Pan)</option>
                     <option value="fade">Fade Smooth (Semua Slide)</option>
                     <option value="push-left">Push Left / Geser Kiri</option>
                     <option value="uncover">Uncover / Angkat Ke Atas</option>
                     <option value="zoom">Zoom Scale Halus</option>
-                    <option value="blur-morph">Morph / Dissolve Modern</option>
                     <option value="none">Tanpa Transisi (Potong Langsung)</option>
                   </select>
                 </div>

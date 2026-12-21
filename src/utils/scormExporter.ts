@@ -18,6 +18,7 @@ import { sanitizeRichTextHtml } from './richText';
 import { getRelativeLuminance, isLegacyQuizHeaderElement, parseCssColorToRgb } from './quizTheme';
 import { extractDataUrlsForZip } from './mediaOptimizer';
 import { SCORM_MOTION_CSS } from './scormMotionCss';
+import { collectUsedSoundEffectWavMap, resolveSoundEffectId } from './soundEffects';
 
 export interface CourseExportOptions {
   format: ExportFormat;
@@ -639,14 +640,48 @@ function buildStandalonePlayerHtml(course: Course, format: ExportFormat): string
               if (el.fontFamily) {
                 extra._exportedFontCss = getFontFamilyCss(el.fontFamily);
               }
+              if (el.soundEffect?.sfxId) {
+                const resolvedSfx = resolveSoundEffectId(el.soundEffect.sfxId);
+                if (resolvedSfx && resolvedSfx !== el.soundEffect.sfxId) {
+                  extra.soundEffect = { ...el.soundEffect, sfxId: resolvedSfx };
+                }
+              }
               return Object.keys(extra).length > 0 ? ({ ...el, ...extra } as typeof el) : el;
             }),
+          sfxCues: Array.isArray(layer.sfxCues)
+            ? layer.sfxCues.map((cue) => ({
+                ...cue,
+                sfxId: resolveSoundEffectId(cue.sfxId) || cue.sfxId,
+              }))
+            : undefined,
         })),
+        sfxCues: Array.isArray(slide.sfxCues)
+          ? slide.sfxCues.map((cue) => ({
+              ...cue,
+              sfxId: resolveSoundEffectId(cue.sfxId) || cue.sfxId,
+            }))
+          : undefined,
+        triggers: Array.isArray(slide.triggers)
+          ? slide.triggers.map((trg) => {
+              const normSfx = trg.sfxId ? resolveSoundEffectId(trg.sfxId) || trg.sfxId : undefined;
+              const normTarget =
+                trg.action === 'play-sfx' && trg.targetId
+                  ? resolveSoundEffectId(trg.targetId) || trg.targetId
+                  : trg.targetId;
+              return {
+                ...trg,
+                ...(normTarget !== undefined ? { targetId: normTarget } : {}),
+                ...(normSfx !== undefined ? { sfxId: normSfx } : {}),
+              };
+            })
+          : slide.triggers,
       };
     }),
   };
 
+  const sfxWavMap = collectUsedSoundEffectWavMap(enrichedCourse);
   const safeJson = JSON.stringify(enrichedCourse).replace(/<\/script>/gi, '<\\/script>');
+  const safeSfxJson = JSON.stringify(sfxWavMap).replace(/<\/script>/gi, '<\\/script>');
   const title = escapeXml(course.title || 'Modul Artikulasi 360');
   const accent = course.settings?.themeColor || '#0284C7';
   const accentRgb = parseCssColorToRgb(accent) ?? { r: 2, g: 132, b: 199 };
@@ -818,7 +853,18 @@ ${isChromeless ? `  <div class="chromeless-progress"><div id="progressBar" style
   </div>`}
 <script>
   const COURSE = ${safeJson};
+  const SFX_MAP = ${safeSfxJson};
   const CHROMELESS = ${isChromeless ? 'true' : 'false'};
+  function playSfx(sfxId, vol) {
+    if (masterMuted || !sfxId) return;
+    const src = SFX_MAP[sfxId];
+    if (!src) return;
+    try {
+      const a = new Audio(src);
+      a.volume = typeof vol === 'number' ? Math.max(0.05, Math.min(1, vol)) : 0.8;
+      a.play().catch(function() {});
+    } catch (e) {}
+  }
   let idx = 0;
   let activeOverlayId = null;
   let showSummary = false;
@@ -962,6 +1008,13 @@ ${isChromeless ? `  <div class="chromeless-progress"><div id="progressBar" style
     let changed = false;
     (trgs || []).forEach(function(t) {
       if (!evalCondition(t.condition)) return;
+      if (t.action === 'play-sfx') {
+        playSfx(t.sfxId || t.targetId, t.sfxVolume);
+        return;
+      }
+      if (t.sfxId) {
+        playSfx(t.sfxId, t.sfxVolume);
+      }
       if (t.action === 'set-variable' && t.variableName) {
         const cur = Number(runtimeVars[t.variableName] || 0);
         const val = t.variableValue;
@@ -1630,6 +1683,14 @@ ${isChromeless ? `  <div class="chromeless-progress"><div id="progressBar" style
       window.__artikulasiAudioTimers.push(tid);
     }
 
+    if (isFreshSlideEnter && Array.isArray(slide.sfxCues)) {
+      slide.sfxCues.forEach(function(cue) {
+        const ms = Math.max(0, Math.round((Number(cue.timeSec) || 0) * 1000));
+        const sfxTid = setTimeout(function() { playSfx(cue.sfxId, cue.volume); }, ms);
+        window.__artikulasiAudioTimers.push(sfxTid);
+      });
+    }
+
     const base = slide.layers.find(l => l.kind === 'base') || slide.layers[0];
     if (base) renderElements(scene, base.elements || [], slide, isFreshSlideEnter);
 
@@ -1642,6 +1703,13 @@ ${isChromeless ? `  <div class="chromeless-progress"><div id="progressBar" style
         mask.className = ov.transitionIn && ov.transitionIn !== 'none' ? 'trans-' + ov.transitionIn : 'trans-fade';
         mask.style.cssText = 'position:absolute;inset:0;background:rgba(15,23,42,.45);z-index:20';
         renderElements(mask, ov.elements || [], slide, true);
+        if (Array.isArray(ov.sfxCues)) {
+          ov.sfxCues.forEach(function(cue) {
+            const ms = Math.max(0, Math.round((Number(cue.timeSec) || 0) * 1000));
+            const sfxTid = setTimeout(function() { playSfx(cue.sfxId, cue.volume); }, ms);
+            window.__artikulasiAudioTimers.push(sfxTid);
+          });
+        }
         const closeBtn = document.createElement('button');
         closeBtn.textContent = '✕ Tutup';
         closeBtn.className = 'btn';
@@ -1871,6 +1939,12 @@ ${isChromeless ? `  <div class="chromeless-progress"><div id="progressBar" style
 
       const anim = el.animation || {};
       const startDelayMs = Math.max(anim.delayMs || 0, Math.round((el.startTime || 0) * 1000));
+      if (shouldPlayMotion && el.soundEffect && el.soundEffect.sfxId && (el.soundEffect.trigger === 'on-appear' || el.soundEffect.trigger === 'both')) {
+        const appearSfxTid = setTimeout(function() {
+          playSfx(el.soundEffect.sfxId, el.soundEffect.volume);
+        }, startDelayMs);
+        window.__artikulasiAudioTimers.push(appearSfxTid);
+      }
       if (shouldPlayMotion) {
         const entranceType = anim.entrance && anim.entrance !== 'none' ? anim.entrance : (startDelayMs > 0 ? 'fade' : '');
         if (entranceType) {
@@ -2418,20 +2492,30 @@ ${isChromeless ? `  <div class="chromeless-progress"><div id="progressBar" style
       if (el.alt) d.setAttribute('aria-label', el.alt);
 
       const trgs = (slide.triggers || []).filter(t => t.sourceElementId === el.id && t.event === 'click');
-      if (trgs.length > 0) {
+      const hasClickSfx = Boolean(
+        el.soundEffect &&
+        el.soundEffect.sfxId &&
+        (el.soundEffect.trigger === 'on-click' || el.soundEffect.trigger === 'both')
+      );
+      if (trgs.length > 0 || hasClickSfx) {
         d.style.cursor = 'pointer';
         const isPressTarget = curState !== 'disabled' && (el.type === 'image' || el.type === 'button' || el.type === 'shape');
-        if (isPressTarget) {
+        if (isPressTarget && trgs.length > 0) {
           pressWrap.classList.add('trigger-tactile-press');
         }
         if (d.tabIndex < 0) d.tabIndex = 0;
         const onActivate = () => {
-          if (isPressTarget) {
-            pressWrap.classList.add('is-pressed');
-            setTimeout(() => pressWrap.classList.remove('is-pressed'), 220);
+          if (hasClickSfx) {
+            playSfx(el.soundEffect.sfxId, el.soundEffect.volume);
           }
-          if (el.states && el.states.visited) elementStates[el.id] = 'visited';
-          executeTriggers(trgs);
+          if (trgs.length > 0) {
+            if (isPressTarget) {
+              pressWrap.classList.add('is-pressed');
+              setTimeout(() => pressWrap.classList.remove('is-pressed'), 220);
+            }
+            if (el.states && el.states.visited) elementStates[el.id] = 'visited';
+            executeTriggers(trgs);
+          }
         };
         d.onclick = onActivate;
         d.onkeydown = (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); onActivate(); } };

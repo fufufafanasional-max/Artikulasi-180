@@ -273,6 +273,49 @@ export function computePointerAngleDeg(
   return Math.round(deg);
 }
 
+/**
+ * Glitch-free relative rotation calculation: tracks angular delta from the
+ * initial pointer-down vector and adds it to origRotationDeg, eliminating
+ * 180° flips/jumps regardless of whether the rotate knob is above or below.
+ */
+export function computeDeltaRotationDeg(
+  centerX: number,
+  centerY: number,
+  startPointerX: number,
+  startPointerY: number,
+  currPointerX: number,
+  currPointerY: number,
+  origRotationDeg = 0,
+  snap15 = false,
+  cardinalSnapThresholdDeg = 2
+): number {
+  const startAngle =
+    (Math.atan2(startPointerY - centerY, startPointerX - centerX) * 180) / Math.PI;
+  const currAngle =
+    (Math.atan2(currPointerY - centerY, currPointerX - centerX) * 180) / Math.PI;
+  let delta = currAngle - startAngle;
+  while (delta > 180) delta -= 360;
+  while (delta < -180) delta += 360;
+
+  let deg = (origRotationDeg + delta) % 360;
+  if (deg < 0) deg += 360;
+
+  if (snap15) {
+    deg = Math.round(deg / 15) * 15;
+  } else if (cardinalSnapThresholdDeg > 0) {
+    for (const c of [0, 90, 180, 270, 360]) {
+      if (Math.abs(deg - c) <= cardinalSnapThresholdDeg) {
+        deg = c;
+        break;
+      }
+    }
+  }
+
+  deg = Math.round(deg) % 360;
+  if (deg < 0) deg += 360;
+  return deg;
+}
+
 export function createGroupPatches(
   elements: CanvasElement[],
   selectedIds: string[]

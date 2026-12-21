@@ -91,8 +91,14 @@ import {
   EXIT_ANIMATION_GROUPS,
   EXIT_ANIMATIONS,
   FONT_FAMILY_OPTIONS,
+  SLIDE_TRANSITION_GROUPS,
   SLIDE_TRANSITIONS,
 } from '../data/designSystem';
+import {
+  createEmptyMotionPreferences,
+  getRecommendedMotionItems,
+  MotionPreferencesState,
+} from '../utils/motionPreferences';
 import { formatIconDisplayName } from '../utils/iconLibrary';
 import {
   CHARACTER_EXPRESSIONS,
@@ -258,6 +264,7 @@ interface RightInspectorProps {
     layerId?: string;
   };
   onDeleteQuiz?: () => void;
+  motionPrefs?: MotionPreferencesState;
 }
 
 const ELEMENT_TYPE_LABELS: Record<CanvasElement['type'], string> = {
@@ -380,7 +387,9 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
   audioAddObjectNonce,
   audioFocusScope,
   onDeleteQuiz,
+  motionPrefs,
 }) => {
+  const effectiveMotionPrefs = motionPrefs ?? createEmptyMotionPreferences();
   const [activeTab, setActiveTab] = useState<InspectorTab>('properties');
   const [audioTargetKey, setAudioTargetKey] = useState<string>(activeLayerId);
   const [triggerFilter, setTriggerFilter] = useState<'all' | 'selected'>('all');
@@ -517,6 +526,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
       'hide-layer': `Hide layer ${targetLabel}`,
       'change-state': 'Change state of object',
       'set-variable': 'Adjust variable',
+      'play-sfx': 'Play Sound Effect (SFX)',
       'complete-course': 'Complete course (SCORM/xAPI)',
     };
 
@@ -4649,6 +4659,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         Animasi Masuk
                       </label>
                       <select
+                        data-testid="inspector-entrance-select"
                         value={selectedElement.animation.entrance}
                         onChange={(e) =>
                           onUpdateElement(selectedElement.id, {
@@ -4660,9 +4671,25 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         }
                         className="w-full px-2 py-1.5 rounded-md border border-slate-200 bg-white text-xs text-slate-800"
                       >
+                        <option value="none">Tanpa Animasi</option>
+                        <optgroup label="★ Rekomendasi & Favorit">
+                          {getRecommendedMotionItems(
+                            ENTRANCE_ANIMATIONS,
+                            effectiveMotionPrefs,
+                            'entrance',
+                            8
+                          ).map(({ item, isFavorite }) => (
+                            <option key={`rec-ent-${item.id}`} value={item.id}>
+                              {isFavorite ? '★ ' : '✦ '}
+                              {item.label}
+                            </option>
+                          ))}
+                        </optgroup>
                         {ENTRANCE_ANIMATION_GROUPS.map((grp) => (
                           <optgroup key={grp} label={grp}>
-                            {ENTRANCE_ANIMATIONS.filter((a) => a.group === grp).map((anim) => (
+                            {ENTRANCE_ANIMATIONS.filter(
+                              (a) => a.group === grp && a.id !== 'none'
+                            ).map((anim) => (
                               <option key={anim.id} value={anim.id}>
                                 {anim.label}
                               </option>
@@ -4676,6 +4703,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         Emphasis Loop
                       </label>
                       <select
+                        data-testid="inspector-emphasis-select"
                         value={selectedElement.animation.emphasis ?? 'none'}
                         onChange={(e) =>
                           onUpdateElement(selectedElement.id, {
@@ -4688,9 +4716,24 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         className="w-full px-2 py-1.5 rounded-md border border-slate-200 bg-white text-xs text-slate-800"
                       >
                         <option value="none">Tanpa Emphasis</option>
+                        <optgroup label="★ Rekomendasi & Favorit">
+                          {getRecommendedMotionItems(
+                            EMPHASIS_ANIMATIONS,
+                            effectiveMotionPrefs,
+                            'emphasis',
+                            6
+                          ).map(({ item, isFavorite }) => (
+                            <option key={`rec-emp-${item.id}`} value={item.id}>
+                              {isFavorite ? '★ ' : '✦ '}
+                              {item.label}
+                            </option>
+                          ))}
+                        </optgroup>
                         {EMPHASIS_ANIMATION_GROUPS.map((grp) => (
                           <optgroup key={grp} label={grp}>
-                            {EMPHASIS_ANIMATIONS.filter((e) => e.group === grp).map((emp) => (
+                            {EMPHASIS_ANIMATIONS.filter(
+                              (e) => e.group === grp && e.id !== 'none'
+                            ).map((emp) => (
                               <option key={emp.id} value={emp.id}>
                                 {emp.label}
                               </option>
@@ -4988,9 +5031,9 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                   </div>
                 </InspectorSection>
 
-                {/* SECTION E: EFEK SUARA OBJEK (100 SFX) */}
+                {/* SECTION E: EFEK SUARA OBJEK (11 SFX) */}
                 <InspectorSection
-                  title="Efek Suara (100 SFX)"
+                  title={`Efek Suara (${SOUND_EFFECT_CATALOG.length} SFX)`}
                   subtitle={activeSfxMeta?.name}
                   open={openSections.sfx}
                   onToggle={() => toggleSection('sfx')}
@@ -5017,6 +5060,9 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                           </div>
                           <div className="text-[11px] text-slate-500 truncate">
                             {activeSfxMeta?.category ?? 'SFX'}
+                            {activeSfxMeta?.durationRangeLabel
+                              ? ` · ${activeSfxMeta.durationRangeLabel}`
+                              : ''}
                           </div>
                         </div>
                         <button
@@ -5092,7 +5138,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     </div>
                   ) : (
                     <p className="text-xs text-slate-500">
-                      Tambahkan efek bunyi klik, whoosh, notifikasi, atau reward untuk objek ini.
+                      Tambahkan efek bunyi Whoosh, Bubble Pop, Mechanical Click, Riser, Chime, dan lainnya untuk objek ini.
                     </p>
                   )}
 
@@ -5104,10 +5150,10 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     <Music className="w-3.5 h-3.5 text-[#0078B8]" />
                     <span>
                       {sfxBrowserOpen
-                        ? 'Tutup Daftar 100 SFX'
+                        ? `Tutup Daftar ${SOUND_EFFECT_CATALOG.length} SFX`
                         : selectedElement.soundEffect?.sfxId
                         ? 'Ganti Efek Suara'
-                        : 'Pilih dari 100 Sound Effect'}
+                        : `Pilih dari ${SOUND_EFFECT_CATALOG.length} Sound Effect`}
                     </span>
                   </button>
 
@@ -5119,7 +5165,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                           type="text"
                           value={sfxSearch}
                           onChange={(e) => setSfxSearch(e.target.value)}
-                          placeholder="Cari efek suara (pop, bell, whoosh...)"
+                          placeholder="Cari SFX (whoosh, pop, click, chime...)"
                           className="w-full pl-8 pr-2.5 py-1.5 rounded-md border border-slate-200 bg-white text-xs"
                         />
                       </div>
@@ -5133,13 +5179,16 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         <option value="Semua">
                           Semua Kategori ({SOUND_EFFECT_CATALOG.length} SFX)
                         </option>
-                        {SOUND_EFFECT_CATEGORIES.map((cat) => (
-                          <option key={cat} value={cat}>
-                            {cat} (10)
-                          </option>
-                        ))}
+                        {SOUND_EFFECT_CATEGORIES.map((cat) => {
+                          const cnt = SOUND_EFFECT_CATALOG.filter((s) => s.category === cat).length;
+                          return (
+                            <option key={cat} value={cat}>
+                              {cat} ({cnt})
+                            </option>
+                          );
+                        })}
                       </select>
-                      <div className="max-h-52 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-md">
+                      <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-md">
                         {SOUND_EFFECT_CATALOG.filter((item) => {
                           if (sfxCategory !== 'Semua' && item.category !== sfxCategory)
                             return false;
@@ -5148,12 +5197,13 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                             return (
                               item.name.toLowerCase().includes(q) ||
                               item.category.toLowerCase().includes(q) ||
+                              item.description.toLowerCase().includes(q) ||
                               item.id.toLowerCase().includes(q)
                             );
                           }
                           return true;
                         }).map((item) => {
-                          const isChosen = selectedElement.soundEffect?.sfxId === item.id;
+                          const isChosen = activeSfxMeta?.id === item.id;
                           return (
                             <div
                               key={item.id}
@@ -5181,9 +5231,14 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                                 }}
                                 className="flex-1 text-left min-w-0"
                               >
-                                <div className="truncate">{item.name}</div>
+                                <div className="truncate flex items-center gap-1.5">
+                                  <span className="text-[10px] font-mono text-slate-400">
+                                    {String(item.order).padStart(2, '0')}
+                                  </span>
+                                  <span className="truncate">{item.name}</span>
+                                </div>
                                 <div className="text-[10px] text-slate-400 font-normal truncate">
-                                  {item.category}
+                                  {item.category} · {item.durationRangeLabel}
                                 </div>
                               </button>
                               <button
@@ -6918,6 +6973,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         Transisi Masuk Layer
                       </label>
                       <select
+                        data-testid="inspector-layer-transition-select"
                         value={activeLayerObj.transitionIn ?? 'fade'}
                         onChange={(e) =>
                           onUpdateLayer(activeLayerObj.id, {
@@ -6926,11 +6982,35 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         }
                         className="w-full px-2 py-1.5 rounded-md border border-slate-200 bg-white text-xs text-slate-800 focus:outline-none focus:border-[#0078B8]"
                       >
-                        {SLIDE_TRANSITIONS.map((tr) => (
-                          <option key={tr.id} value={tr.id}>
-                            {tr.label}
-                          </option>
-                        ))}
+                        <option value="none">Tanpa Transisi</option>
+                        <optgroup label="★ Rekomendasi & Favorit">
+                          {getRecommendedMotionItems(
+                            SLIDE_TRANSITIONS,
+                            effectiveMotionPrefs,
+                            'transition',
+                            8
+                          ).map(({ item, isFavorite }) => (
+                            <option key={`rec-tr-${item.id}`} value={item.id}>
+                              {isFavorite ? '★ ' : '✦ '}
+                              {item.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                        {SLIDE_TRANSITION_GROUPS.map((grp) => {
+                          const items = SLIDE_TRANSITIONS.filter(
+                            (t) => t.category === grp && t.id !== 'none'
+                          );
+                          if (items.length === 0) return null;
+                          return (
+                            <optgroup key={grp} label={grp}>
+                              {items.map((tr) => (
+                                <option key={tr.id} value={tr.id}>
+                                  {tr.label}
+                                </option>
+                              ))}
+                            </optgroup>
+                          );
+                        })}
                       </select>
                     </div>
                     <div>

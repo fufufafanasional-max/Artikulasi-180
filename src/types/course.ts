@@ -67,7 +67,28 @@ export type AnimationType =
   | 'spring-up'
   | 'newspaper-in'
   | 'gravity-prism'
-  | 'roulette';
+  | 'roulette'
+  | 'mask-reveal-up'
+  | 'typewriter-cursor'
+  | 'text-scramble'
+  | 'word-pop'
+  | 'highlighter-swipe'
+  | 'ken-burns'
+  | 'polaroid-drop'
+  | 'tilt-card-3d'
+  | 'color-wash-shift'
+  | 'trim-paths'
+  | 'liquid-blob'
+  | 'counter-rollup'
+  | 'stagger-cascade'
+  | 'chart-grow'
+  | 'radial-burst'
+  | 'pendulum-swing'
+  | 'magnetic-snap'
+  | 'glitch-jitter'
+  | 'stop-motion-boil'
+  | 'neon-flicker'
+  | 'liquid-fill';
 
 export type EmphasisAnimationType =
   | 'none'
@@ -115,7 +136,10 @@ export type EmphasisAnimationType =
   | 'focus-pop'
   | 'swing-3d'
   | 'aurora-pulse'
-  | 'roulette';
+  | 'roulette'
+  | 'breathing-glow'
+  | 'hand-drawn-boil'
+  | 'aggressive-rumble';
 
 export type ExitAnimationType =
   | 'none'
@@ -166,30 +190,34 @@ export type SlideTransitionType =
   | 'none'
   | 'prism-fold'
   | 'fade'
-  | 'blur-morph'
-  | 'cross-glow'
-  | 'soft-drift'
+  | 'morph'
+  | 'parallax-slide'
+  | 'directional-blur'
+  | 'match-cut'
+  | 'match-action'
+  | 'j-cut'
+  | 'l-cut'
+  | 'whip-pan'
+  | 'speed-ramp'
+  | 'whip-zoom-bw'
+  | 'kinetic-type-wipe'
+  | 'color-wash'
+  | 'curtain-split'
   | 'cinema-iris'
-  | 'film-flash'
-  | 'horizon-mist'
-  | 'depth-focus'
   | 'push-left'
   | 'push-right'
-  | 'push-up'
-  | 'push-down'
   | 'uncover'
   | 'wipe-left'
   | 'wipe-diagonal'
-  | 'curtain-split'
   | 'blinds-sweep'
-  | 'diamond-bloom'
-  | 'whip-pan'
-  | 'zoom'
+  | 'canvas-zoom'
   | 'zoom-through'
-  | 'rotate-zoom'
+  | 'depth-push'
+  | 'spin-swirl'
   | 'cube-spin'
   | 'card-flip'
   | 'flip-vertical'
+  | 'zoom'
   | 'page-curl'
   | 'origami-fold'
   | 'doorway-open'
@@ -533,6 +561,7 @@ export type TriggerAction =
   | 'hide-layer'
   | 'change-state'
   | 'set-variable'
+  | 'play-sfx'
   | 'complete-course';
 
 export interface TriggerCondition {
@@ -552,6 +581,8 @@ export interface SlideTrigger {
   variableValue?: string | number | boolean;
   variableOp?: 'set' | 'add' | 'subtract' | 'toggle';
   value?: string | number | boolean;
+  sfxId?: string;
+  sfxVolume?: number;
   url?: string;
   condition?: TriggerCondition;
   description?: string;
@@ -619,6 +650,7 @@ export interface SlideLayer {
   audio?: SlideAudio;
   duration?: number;
   cuePoints?: SlideCuePoint[];
+  sfxCues?: SlideSfxCue[];
   showCloseButton?: boolean;
 }
 
@@ -686,6 +718,14 @@ export interface SlideCuePoint {
   color?: string;
 }
 
+export interface SlideSfxCue {
+  id: string;
+  sfxId: string;
+  timeSec: number;
+  volume?: number;
+  label?: string;
+}
+
 export interface Slide {
   id: string;
   sceneId: string;
@@ -713,6 +753,7 @@ export interface Slide {
   backgroundMusic?: SlideAudio;
   muteGlobalMusic?: boolean;
   cuePoints?: SlideCuePoint[];
+  sfxCues?: SlideSfxCue[];
   advanceMode?: 'user' | 'auto';
   lockNextUntilTimelineEnd?: boolean;
   lockNextUntilInteractions?: boolean;

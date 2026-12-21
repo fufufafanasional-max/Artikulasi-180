@@ -108,10 +108,19 @@ import {
 import {
   computeEdgeCropDrag,
   computeResetEdgeCrop,
+  computeDeltaRotationDeg,
   getFullUncroppedImageRect,
   getImageCropImgStyle,
   getUncroppedGhostFrame,
 } from './studioProTools';
+import {
+  SOUND_EFFECT_CATALOG,
+  SOUND_EFFECT_CATEGORIES,
+  resolveSoundEffectId,
+  synthesizeSoundEffectStereoPcm,
+  getSoundEffectWavDataUrl,
+  collectUsedSoundEffectWavMap,
+} from './soundEffects';
 import { findUnusedMediaAssets } from './mediaOptimizer';
 import { resolveQuizVisualTheme } from './quizTheme';
 import type { CanvasElement, QuizData } from '../types/course';
@@ -409,29 +418,50 @@ test('Design gallery provides 100 curated themes across 5 categories (20 each), 
   assert.equal(clearedPlain.backgroundPattern, 'none');
 });
 
-test('Learning music gallery provides 18 expressive mood tracks across 4 categories with 22050Hz WAV data URLs', () => {
-  assert.equal(LEARNING_MUSIC_GALLERY.length, 18, 'Expected 18 expressive learning music tracks');
-  assert.equal(LEARNING_MUSIC_CATEGORIES.length, 5, 'Expected Semua + 4 mood categories');
+test('Learning music gallery provides the 10 interactive background music concepts with exact BPMs and 22050Hz WAV data URLs', () => {
+  assert.equal(LEARNING_MUSIC_GALLERY.length, 10, 'Expected exactly 10 interactive background music tracks');
+  assert.equal(LEARNING_MUSIC_CATEGORIES.length, 5, 'Expected Semua + 4 interactive categories');
   assert.deepEqual(LEARNING_MUSIC_CATEGORIES, [
     'Semua',
-    'Antusias & Ceria',
-    'Penuh Semangat',
-    'Sedih & Emosional',
-    'Fokus & Modern',
+    'Kuis & Interaksi',
+    'Fokus & Materi',
+    'Cerita & Refleksi',
+    'Ceria & Selebrasi',
   ]);
 
-  const usedCategories = new Set(LEARNING_MUSIC_GALLERY.map((t) => t.category));
-  assert.equal(usedCategories.size, 4, 'All 4 emotional mood categories should have tracks');
+  const expectedSpecs: Array<[string, string, number]> = [
+    ['modern-quiz-groove', 'Modern Quiz Groove', 124],
+    ['warm-lofi-focus', 'Warm Lo-Fi Focus', 80],
+    ['tech-minimalist-plucks', 'Tech Minimalist Plucks', 110],
+    ['upbeat-nu-disco', 'Upbeat Nu-Disco / Funk Lite', 118],
+    ['high-energy-countdown', 'High-Energy Countdown', 132],
+    ['playful-pizzicato-marimba', 'Playful Pizzicato & Marimba', 112],
+    ['deep-ambient-pad', 'Deep Ambient Pad', 70],
+    ['energetic-corporate-pop', 'Energetic Corporate Pop', 120],
+    ['warm-acoustic-storytelling', 'Warm Acoustic Storytelling', 95],
+    ['triumphant-victory-loop', 'Triumphant Victory Loop', 122],
+  ];
 
-  for (const trackId of ['pagi-penuh-senyum', 'melesat-juara', 'jejak-hujan-senja', 'groove-produktif']) {
-    const dataUrl = generateLearningMusicDataUrl(trackId);
-    assert.ok(dataUrl.startsWith('data:audio/wav;base64,'), `Track ${trackId} must return WAV data URL`);
+  expectedSpecs.forEach(([id, title, bpm], idx) => {
+    const track = LEARNING_MUSIC_GALLERY[idx];
+    assert.equal(track.id, id);
+    assert.equal(track.title, title);
+    assert.equal(track.bpm, bpm);
+    assert.ok(track.useCase.length > 0, `Track ${id} must include useCase`);
+  });
+
+  const usedCategories = new Set(LEARNING_MUSIC_GALLERY.map((t) => t.category));
+  assert.equal(usedCategories.size, 4, 'All 4 interactive categories should have tracks');
+
+  for (const track of LEARNING_MUSIC_GALLERY) {
+    const dataUrl = generateLearningMusicDataUrl(track.id);
+    assert.ok(dataUrl.startsWith('data:audio/wav;base64,'), `Track ${track.id} must return WAV data URL`);
     const base64 = dataUrl.slice('data:audio/wav;base64,'.length);
     const buf = Buffer.from(base64, 'base64');
     assert.equal(buf.subarray(0, 4).toString('ascii'), 'RIFF');
     assert.equal(buf.subarray(8, 12).toString('ascii'), 'WAVE');
-    assert.equal(buf.readUInt32LE(24), 22050, `Track ${trackId} must be synthesized at 22050 Hz`);
-    assert.ok(buf.length > 100000, `Track ${trackId} 8-bar WAV payload should contain rich samples`);
+    assert.equal(buf.readUInt32LE(24), 22050, `Track ${track.id} must be synthesized at 22050 Hz`);
+    assert.ok(buf.length > 100000, `Track ${track.id} 8-bar WAV payload should contain rich samples`);
   }
 });
 
@@ -1198,10 +1228,10 @@ test('Smart Auto-Hide evaluateBottomNavDock hides dock on interactive/quiz slide
   assert.ok(html.includes('id="chromelessDock"'), 'Exported chromeless HTML must include adaptive dock element');
 });
 
-test('30 curated slide transitions, Original Prisma Waktu, Original Signature animations, and frosted Quiz tokens are complete and valid', async () => {
+test('Curated slide transitions (34 active after +14 new / -10 redundant), Original Prisma Waktu, Original Signature animations, and frosted Quiz tokens are complete and valid', async () => {
   const { evaluateSlideTransitionState } = await import('./videoAnimationMath');
   const activeTransitions = SLIDE_TRANSITIONS.filter((t) => t.id !== 'none');
-  assert.equal(activeTransitions.length, 30, 'Must provide exactly 30 active slide transitions');
+  assert.equal(activeTransitions.length, 34, 'Must provide exactly 34 active slide transitions');
   assert.equal(new Set(SLIDE_TRANSITIONS.map((t) => t.id)).size, SLIDE_TRANSITIONS.length, 'Transition IDs must be unique');
 
   const originalTr = SLIDE_TRANSITIONS.find((t) => t.id === 'prism-fold');
@@ -1580,7 +1610,7 @@ test('Roulette animation, Slide Master free logo geometry, and top-right SCORM c
   );
 });
 
-test('All 157 advanced Entrance, Emphasis, Exit & Slide Transition presets are synced across Studio CSS, SCORM CSS, and MP4 math with zero basic from/to keyframes', async () => {
+test('All advanced Entrance, Emphasis, Exit & Slide Transition presets are synced across Studio CSS, SCORM CSS, and MP4 math with zero basic from/to keyframes', async () => {
   const fs = await import('node:fs');
   const { SCORM_MOTION_CSS } = await import('./scormMotionCss');
   const { evaluateElementVideoTransform, evaluateSlideTransitionState } = await import('./videoAnimationMath');
@@ -1593,10 +1623,10 @@ test('All 157 advanced Entrance, Emphasis, Exit & Slide Transition presets are s
   const activeExits = EXIT_ANIMATIONS.filter((a) => a.id !== 'none');
   const activeTransitions = SLIDE_TRANSITIONS.filter((t) => t.id !== 'none');
 
-  assert.ok(activeEntrances.length >= 53, `Expected >=53 active entrances, got ${activeEntrances.length}`);
-  assert.ok(activeEmphases.length >= 44, `Expected >=44 active emphases, got ${activeEmphases.length}`);
+  assert.equal(activeEntrances.length, 74, `Expected 74 active entrances, got ${activeEntrances.length}`);
+  assert.equal(activeEmphases.length, 43, `Expected 43 active emphases, got ${activeEmphases.length}`);
   assert.ok(activeExits.length >= 30, `Expected >=30 active exits, got ${activeExits.length}`);
-  assert.equal(activeTransitions.length, 30, 'Expected 30 active transitions');
+  assert.equal(activeTransitions.length, 34, 'Expected 34 active transitions');
 
   for (const a of activeEntrances) {
     assert.ok(SCORM_MOTION_CSS.includes(`.anim-${a.id} {`), `SCORM_MOTION_CSS missing .anim-${a.id}`);
@@ -1900,6 +1930,313 @@ test('SCORM publish matches Editor/Preview for translucent shapes, icons, opacit
   assert.ok(html.includes("t.event === 'timeline-start'"), 'SCORM runtime must execute timeline-start triggers');
   assert.ok(html.includes('.replace(/%([a-zA-Z0-9_]+)%/g'), 'SCORM runtime must interpolate %varName% tokens');
 });
+
+test('Curated transitions (+14 new, -10 redundant), deduplicated entrance/emphasis catalogs, J-Cut/L-Cut audio mix, and Favorites/Recommended motion ranking', async () => {
+  const {
+    createEmptyMotionPreferences,
+    getMotionUsageCount,
+    getRecommendedMotionItems,
+    isMotionFavorite,
+    loadMotionPreferences,
+    recordMotionUsage,
+    saveMotionPreferences,
+    toggleMotionFavorite,
+  } = await import('./motionPreferences');
+  const { computeVideoAudioMixPlan } = await import('./videoAnimationMath');
+
+  // 1. Verify all 14 new transitions exist & all 10 removed redundant transitions are gone
+  const trIds = new Set<string>(SLIDE_TRANSITIONS.map((t) => t.id));
+  const expectedNewTransitions = [
+    'morph',
+    'parallax-slide',
+    'directional-blur',
+    'match-cut',
+    'match-action',
+    'j-cut',
+    'l-cut',
+    'speed-ramp',
+    'whip-zoom-bw',
+    'kinetic-type-wipe',
+    'color-wash',
+    'canvas-zoom',
+    'depth-push',
+    'spin-swirl',
+  ];
+  for (const id of expectedNewTransitions) {
+    assert.ok(trIds.has(id), `Expected new transition "${id}" in SLIDE_TRANSITIONS`);
+  }
+  const removedTransitions = [
+    'blur-morph',
+    'cross-glow',
+    'soft-drift',
+    'film-flash',
+    'horizon-mist',
+    'depth-focus',
+    'push-up',
+    'push-down',
+    'diamond-bloom',
+    'rotate-zoom',
+  ];
+  for (const id of removedTransitions) {
+    assert.ok(!trIds.has(id), `Removed redundant transition "${id}" must not appear in SLIDE_TRANSITIONS`);
+  }
+
+  // 2. Verify all 21 new entrance animations exist & IDs are unique
+  const entIds = new Set<string>(ENTRANCE_ANIMATIONS.map((a) => a.id));
+  assert.equal(entIds.size, ENTRANCE_ANIMATIONS.length, 'Entrance animation IDs must be unique');
+  for (const id of [
+    'mask-reveal-up',
+    'typewriter-cursor',
+    'text-scramble',
+    'word-pop',
+    'highlighter-swipe',
+    'ken-burns',
+    'polaroid-drop',
+    'tilt-card-3d',
+    'color-wash-shift',
+    'trim-paths',
+    'liquid-blob',
+    'counter-rollup',
+    'stagger-cascade',
+    'chart-grow',
+    'radial-burst',
+    'pendulum-swing',
+    'magnetic-snap',
+    'glitch-jitter',
+    'stop-motion-boil',
+    'neon-flicker',
+    'liquid-fill',
+  ]) {
+    assert.ok(entIds.has(id), `Expected new entrance animation "${id}"`);
+  }
+
+  // 3. Verify emphasis deduplication & 3 new emphasis effects
+  const empIds = new Set<string>(EMPHASIS_ANIMATIONS.map((e) => e.id));
+  assert.equal(empIds.size, EMPHASIS_ANIMATIONS.length, 'Emphasis IDs must be unique');
+  for (const id of ['float-loop', 'shimmer', 'breathing-glow', 'sway', 'hand-drawn-boil', 'aggressive-rumble']) {
+    assert.ok(empIds.has(id), `Expected emphasis effect "${id}"`);
+  }
+  for (const dup of ['levitate', 'bob-soft', 'teeter', 'vibrate', 'tilt-shake']) {
+    assert.ok(!empIds.has(dup), `Duplicate emphasis "${dup}" should be merged/removed`);
+  }
+
+  // 4. Motion preferences ranking: Favorites > Frequently Used > Curated Defaults
+  let prefs = createEmptyMotionPreferences();
+  const initialTop = getRecommendedMotionItems(SLIDE_TRANSITIONS, prefs, 'transition', 6);
+  assert.equal(initialTop.length, 6);
+  assert.equal(initialTop[0].reason, 'recommended');
+  assert.ok(!initialTop.some((r) => r.item.id === 'none'));
+
+  // Use speed-ramp 3 times -> rises to top of frequent items
+  prefs = recordMotionUsage(prefs, 'transition', 'speed-ramp');
+  prefs = recordMotionUsage(prefs, 'transition', 'speed-ramp');
+  prefs = recordMotionUsage(prefs, 'transition', 'speed-ramp');
+  // Favorite j-cut -> rises ABOVE frequent items!
+  prefs = toggleMotionFavorite(prefs, 'transition', 'j-cut');
+  assert.equal(isMotionFavorite(prefs, 'transition', 'j-cut'), true);
+
+  const ranked = getRecommendedMotionItems(SLIDE_TRANSITIONS, prefs, 'transition', 6);
+  assert.equal(ranked[0].item.id, 'j-cut', 'Favorited transition must pin at #1');
+  assert.equal(ranked[0].reason, 'favorite');
+  assert.equal(ranked[1].item.id, 'speed-ramp', 'Most-frequently used transition must rank right after favorites');
+  assert.equal(ranked[1].reason, 'frequent');
+  assert.equal(ranked[1].usageCount, 3);
+
+  // Save/load round-trip with mock Storage
+  const mem = new Map<string, string>();
+  const mockStorage = {
+    getItem: (k: string) => mem.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      mem.set(k, v);
+    },
+  };
+  saveMotionPreferences(prefs, mockStorage);
+  const loaded = loadMotionPreferences(mockStorage);
+  assert.equal(isMotionFavorite(loaded, 'transition', 'j-cut'), true);
+  assert.equal(getMotionUsageCount(loaded, 'transition', 'speed-ramp'), 3);
+
+  // 5. J-Cut / L-Cut audio timing in computeVideoAudioMixPlan
+  const course = createDefaultCourse();
+  const wav = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
+  course.slides[0].audio = {
+    id: 'aud-1',
+    name: 's1.wav',
+    src: wav,
+    durationSeconds: 5,
+    startTime: 0,
+    volume: 0.9,
+    autostart: true,
+    loop: false,
+  };
+  course.slides[1].audio = {
+    id: 'aud-2',
+    name: 's2.wav',
+    src: wav,
+    durationSeconds: 5,
+    startTime: 0,
+    volume: 0.9,
+    autostart: true,
+    loop: false,
+  };
+  const plan = [
+    {
+      slideId: course.slides[0].id,
+      slideIndex: 0,
+      numberLabel: '1.1',
+      title: 'S1',
+      startSec: 0,
+      durationSec: 5,
+      transition: 'none' as const,
+      transitionDurationSec: 0.6,
+    },
+    {
+      slideId: course.slides[1].id,
+      slideIndex: 1,
+      numberLabel: '1.2',
+      title: 'S2',
+      startSec: 5,
+      durationSec: 5,
+      transition: 'j-cut' as const,
+      transitionDurationSec: 0.6,
+    },
+  ];
+  const segments = computeVideoAudioMixPlan(course, plan, true);
+  const seg2 = segments.find((s) => s.id === `narration-${course.slides[1].id}`);
+  assert.ok(seg2 && seg2.startSec < 5, `J-Cut must start slide 2 audio before 5s, got ${seg2?.startSec}`);
+});
+
+test('computeDeltaRotationDeg rotates smoothly with zero 180-degree jump from both top and bottom handles', () => {
+  const cx = 400;
+  const cy = 300;
+  // Top handle at (400, 220), original rotation 0°: immediate pointerDown yields 0° (no jump!)
+  assert.equal(computeDeltaRotationDeg(cx, cy, 400, 220, 400, 220, 0, false), 0);
+  // Bottom handle at (400, 380), original rotation 0°: immediate pointerDown ALSO yields 0° (zero 180° flip!)
+  assert.equal(computeDeltaRotationDeg(cx, cy, 400, 380, 400, 380, 0, false), 0);
+
+  // Dragging top handle 45° clockwise to (480, 220) rotates from 0° to +45°
+  assert.equal(computeDeltaRotationDeg(cx, cy, 400, 220, 480, 220, 0, false), 45);
+  // Dragging top handle 45° counter-clockwise to (320, 220) normalizes smoothly to 315°
+  assert.equal(computeDeltaRotationDeg(cx, cy, 400, 220, 320, 220, 0, false), 315);
+
+  // Starting from an already-rotated object (origRotation = 170°), dragging +20° clockwise gives 190°
+  const startRad = -Math.PI / 2;
+  const nextRad = startRad + (20 * Math.PI) / 180;
+  const wrapped = computeDeltaRotationDeg(
+    cx,
+    cy,
+    cx + Math.cos(startRad) * 80,
+    cy + Math.sin(startRad) * 80,
+    cx + Math.cos(nextRad) * 80,
+    cy + Math.sin(nextRad) * 80,
+    170,
+    false
+  );
+  assert.equal(wrapped, 190);
+
+  // Shift key snaps cleanly to 15° increments
+  const shiftRad = startRad + (22 * Math.PI) / 180;
+  const snapped = computeDeltaRotationDeg(
+    cx,
+    cy,
+    cx + Math.cos(startRad) * 80,
+    cy + Math.sin(startRad) * 80,
+    cx + Math.cos(shiftRad) * 80,
+    cy + Math.sin(shiftRad) * 80,
+    0,
+    true
+  );
+  assert.equal(snapped, 15);
+});
+
+test('11 studio Sound Effects catalog, stereo WAV synthesis, L->R whoosh panning, legacy aliasing, and SCORM embedding', async () => {
+  assert.equal(SOUND_EFFECT_CATALOG.length, 11, 'Expected exactly 11 studio SFX presets');
+  assert.deepEqual(
+    SOUND_EFFECT_CATALOG.map((s) => s.id),
+    [
+      'soft-whoosh',
+      'bubble-pop',
+      'tactile-click',
+      'cinematic-riser',
+      'crisp-chime',
+      'camera-shutter',
+      'paper-flip',
+      'digital-glitch',
+      'punchy-thud',
+      'record-scratch',
+      'soft-glass-tap',
+    ]
+  );
+  assert.ok(SOUND_EFFECT_CATEGORIES.length >= 4);
+
+  // Legacy alias resolution keeps old saved projects working
+  assert.equal(resolveSoundEffectId('ui-pop-soft'), 'bubble-pop');
+  assert.equal(resolveSoundEffectId('trans-whoosh'), 'soft-whoosh');
+  assert.equal(resolveSoundEffectId('non-existent-sfx'), undefined);
+
+  // All 11 presets synthesize valid non-silent finite stereo PCM and stereo WAV headers
+  for (const sfx of SOUND_EFFECT_CATALOG) {
+    const pcm = synthesizeSoundEffectStereoPcm(sfx.id, 22050);
+    assert.ok(pcm.left.length > 500, `${sfx.id} PCM too short`);
+    assert.equal(pcm.left.length, pcm.right.length);
+    let maxAmp = 0;
+    for (let i = 0; i < pcm.left.length; i++) {
+      assert.ok(Number.isFinite(pcm.left[i]) && Number.isFinite(pcm.right[i]), `${sfx.id} has NaN/Inf sample`);
+      maxAmp = Math.max(maxAmp, Math.abs(pcm.left[i]), Math.abs(pcm.right[i]));
+    }
+    assert.ok(maxAmp > 0.25 && maxAmp <= 1, `${sfx.id} peak amplitude out of range: ${maxAmp}`);
+
+    const wavUrl = getSoundEffectWavDataUrl(sfx.id);
+    assert.ok(wavUrl.startsWith('data:audio/wav;base64,'));
+    const buf = Buffer.from(wavUrl.slice('data:audio/wav;base64,'.length), 'base64');
+    assert.equal(buf.subarray(0, 4).toString('ascii'), 'RIFF');
+    assert.equal(buf.subarray(8, 12).toString('ascii'), 'WAVE');
+    assert.equal(buf.readUInt16LE(22), 2, `${sfx.id} WAV must be stereo (2 channels)`);
+    assert.equal(buf.readUInt32LE(24), 22050, `${sfx.id} WAV must be 22050 Hz`);
+  }
+
+  // Soft Whoosh must pan smoothly Left -> Right
+  const whoosh = synthesizeSoundEffectStereoPcm('soft-whoosh', 22050);
+  const q1End = Math.floor(whoosh.left.length * 0.3);
+  const q4Start = Math.floor(whoosh.left.length * 0.7);
+  let earlyL = 0, earlyR = 0, lateL = 0, lateR = 0;
+  for (let i = 0; i < q1End; i++) {
+    earlyL += whoosh.left[i] * whoosh.left[i];
+    earlyR += whoosh.right[i] * whoosh.right[i];
+  }
+  for (let i = q4Start; i < whoosh.left.length; i++) {
+    lateL += whoosh.left[i] * whoosh.left[i];
+    lateR += whoosh.right[i] * whoosh.right[i];
+  }
+  assert.ok(earlyL > earlyR, 'soft-whoosh should start panned to the left channel');
+  assert.ok(lateR > lateL, 'soft-whoosh should finish panned to the right channel');
+
+  // SCORM export embeds only referenced SFX WAVs and supports manual timeline cues + trigger play-sfx
+  const course = createDefaultCourse();
+  course.slides[0].sfxCues = [
+    { id: 'cue-sfx-1', sfxId: 'soft-whoosh', timeSec: 1.5, volume: 0.85, label: 'Soft Whoosh' },
+  ];
+  course.slides[0].triggers.push({
+    id: 'trg-sfx-1',
+    sourceElementId: '',
+    event: 'timeline-start',
+    action: 'play-sfx',
+    sfxId: 'crisp-chime',
+    sfxVolume: 0.8,
+  });
+  const usedMap = collectUsedSoundEffectWavMap(course);
+  assert.ok(usedMap['soft-whoosh'], 'Used manual timeline SFX must be collected');
+  assert.ok(usedMap['crisp-chime'], 'Used trigger SFX must be collected');
+  assert.ok(!usedMap['record-scratch'], 'Unused SFX should not bloat SCORM export');
+
+  const { blob } = await buildCourseExportZip(course, 'scorm12');
+  const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+  const html = await zip.file('index.html')!.async('string');
+  assert.ok(html.includes('const SFX_MAP ='), 'SCORM export must inject SFX_MAP');
+  assert.ok(html.includes('function playSfx('), 'SCORM export must include playSfx runtime helper');
+  assert.ok(html.includes('slide.sfxCues'), 'SCORM export must schedule manual timeline sfxCues');
+  assert.ok(html.includes("t.action === 'play-sfx'"), 'SCORM export must execute play-sfx triggers');
+});
+
 
 
 

@@ -1943,6 +1943,9 @@ export const SlideAudioPanel: React.FC<SlideAudioPanelProps> = ({
                                   {track.bpm} BPM
                                 </span>
                               </div>
+                              <div className="text-[9.5px] font-semibold text-violet-700 truncate">
+                                {track.useCase}
+                              </div>
                               <div className="text-[10px] text-slate-500 truncate">
                                 {track.subtitle}
                               </div>
@@ -2119,8 +2122,11 @@ export const SlideAudioPanel: React.FC<SlideAudioPanelProps> = ({
                             </span>
                           )}
                         </div>
-                        <div className="text-[10px] text-slate-500 truncate mt-0.5">
-                          {track.subtitle} · {track.bpm} BPM
+                        <div className="text-[9.5px] font-semibold text-violet-700 truncate mt-0.5">
+                          {track.useCase} · {track.bpm} BPM
+                        </div>
+                        <div className="text-[10px] text-slate-500 truncate">
+                          {track.subtitle}
                         </div>
                       </div>
                       <button

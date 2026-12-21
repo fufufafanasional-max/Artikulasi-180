@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { X, Zap, Plus, Trash2, Check } from 'lucide-react';
+import { X, Zap, Plus, Trash2, Check, Play, AudioLines } from 'lucide-react';
 import {
   ElementStateName,
   Scene,
@@ -9,6 +9,12 @@ import {
   TriggerCondition,
   TriggerEvent,
 } from '../types/course';
+import {
+  SOUND_EFFECT_CATALOG,
+  getSoundEffectMeta,
+  playSoundEffect,
+  resolveSoundEffectId,
+} from '../utils/soundEffects';
 
 interface TriggerWizardModalProps {
   slide: Slide;
@@ -16,6 +22,8 @@ interface TriggerWizardModalProps {
   allSlides: Slide[];
   variables: Record<string, string | number | boolean>;
   defaultSourceElementId?: string | null;
+  defaultAction?: TriggerAction;
+  defaultSfxId?: string | null;
   editingTrigger?: SlideTrigger | null;
   onAddTrigger: (trigger: Omit<SlideTrigger, 'id'>) => void;
   onUpdateTrigger?: (triggerId: string, trigger: Omit<SlideTrigger, 'id'>) => void;
@@ -30,6 +38,7 @@ const ACTION_OPTIONS: { id: TriggerAction; label: string; group: string }[] = [
   { id: 'show-layer', label: 'Show layer', group: 'Interaksi Layer & State' },
   { id: 'hide-layer', label: 'Hide layer', group: 'Interaksi Layer & State' },
   { id: 'change-state', label: 'Change state of object', group: 'Interaksi Layer & State' },
+  { id: 'play-sfx', label: 'Putar Sound Effect (SFX)', group: 'Audio & Sound Effect' },
   { id: 'set-variable', label: 'Adjust variable', group: 'Variabel & LMS' },
   { id: 'complete-course', label: 'Complete course (SCORM / xAPI)', group: 'Variabel & LMS' },
 ];
@@ -66,6 +75,8 @@ export const TriggerWizardModal: React.FC<TriggerWizardModalProps> = ({
   allSlides,
   variables,
   defaultSourceElementId,
+  defaultAction,
+  defaultSfxId,
   editingTrigger,
   onAddTrigger,
   onUpdateTrigger,
@@ -89,7 +100,7 @@ export const TriggerWizardModal: React.FC<TriggerWizardModalProps> = ({
   const variableNames = useMemo(() => Object.keys(variables), [variables]);
 
   const [action, setAction] = useState<TriggerAction>(
-    editingTrigger?.action || 'jump-scene'
+    editingTrigger?.action || defaultAction || 'jump-scene'
   );
   const [event, setEvent] = useState<TriggerEvent>(editingTrigger?.event || 'click');
   const [sourceElementId, setSourceElementId] = useState<string>(
@@ -99,6 +110,19 @@ export const TriggerWizardModal: React.FC<TriggerWizardModalProps> = ({
       allElements[0]?.id ||
       'slide'
   );
+  const [targetSfxId, setTargetSfxId] = useState<string>(
+    resolveSoundEffectId(
+      (editingTrigger?.action === 'play-sfx' ? editingTrigger.targetId || editingTrigger.sfxId : undefined) ||
+        defaultSfxId ||
+        undefined
+    ) || SOUND_EFFECT_CATALOG[0].id
+  );
+  const [companionSfxId, setCompanionSfxId] = useState<string>(
+    editingTrigger?.action !== 'play-sfx' && editingTrigger?.sfxId
+      ? resolveSoundEffectId(editingTrigger.sfxId) || ''
+      : ''
+  );
+  const [sfxVolume, setSfxVolume] = useState<number>(editingTrigger?.sfxVolume ?? 0.8);
 
   // Target states depending on action
   const [targetSlideId, setTargetSlideId] = useState<string>(
@@ -186,9 +210,16 @@ export const TriggerWizardModal: React.FC<TriggerWizardModalProps> = ({
         variableOp === 'toggle'
           ? `Toggle variable ${targetVarName}`
           : `${variableOp === 'set' ? 'Set' : variableOp === 'add' ? 'Add' : 'Subtract'} ${targetVarName} (${variableValue})`;
+    } else if (action === 'play-sfx') {
+      const sfx = getSoundEffectMeta(targetSfxId);
+      main = `Putar SFX "${sfx?.name ?? targetSfxId}"`;
     } else if (action === 'complete-course') {
       main = 'Complete course (SCORM/xAPI)';
     }
+
+    const companionMeta =
+      action !== 'play-sfx' && companionSfxId ? getSoundEffectMeta(companionSfxId) : undefined;
+    const companionSuffix = companionMeta ? ` + SFX "${companionMeta.label}"` : '';
 
     const whenLabel =
       EVENT_OPTIONS.find((e) => e.id === event)?.label.toLowerCase() ?? event;
@@ -197,12 +228,13 @@ export const TriggerWizardModal: React.FC<TriggerWizardModalProps> = ({
         ? ` if ${condVar} ${condOp} ${condVal}`
         : '';
 
-    return `${main} when ${whenLabel} ${sourceName}${condSuffix}`;
+    return `${main}${companionSuffix} when ${whenLabel} ${sourceName}${condSuffix}`;
   }, [
     action,
     allElements,
     allScenes,
     allSlides,
+    companionSfxId,
     condOp,
     condVal,
     condVar,
@@ -212,6 +244,7 @@ export const TriggerWizardModal: React.FC<TriggerWizardModalProps> = ({
     targetElementId,
     targetLayerId,
     targetSceneId,
+    targetSfxId,
     targetSlideId,
     targetState,
     targetVarName,
@@ -228,6 +261,7 @@ export const TriggerWizardModal: React.FC<TriggerWizardModalProps> = ({
     else if (action === 'show-layer' || action === 'hide-layer') targetId = targetLayerId;
     else if (action === 'change-state') targetId = targetElementId;
     else if (action === 'set-variable') targetId = targetVarName;
+    else if (action === 'play-sfx') targetId = targetSfxId;
 
     const trigger: Omit<SlideTrigger, 'id'> = {
       sourceElementId,
@@ -236,6 +270,11 @@ export const TriggerWizardModal: React.FC<TriggerWizardModalProps> = ({
       targetId,
       ...(action === 'change-state' ? { targetState } : {}),
       ...(action === 'set-variable' ? { variableOp, value: variableValue } : {}),
+      ...(action === 'play-sfx'
+        ? { sfxId: targetSfxId, sfxVolume }
+        : companionSfxId
+        ? { sfxId: companionSfxId, sfxVolume }
+        : {}),
       ...(useCondition && condVar
         ? {
             condition: {
@@ -291,7 +330,7 @@ export const TriggerWizardModal: React.FC<TriggerWizardModalProps> = ({
               onChange={(e) => setAction(e.target.value as TriggerAction)}
               className="col-span-2 px-2.5 py-1.5 rounded border border-slate-300 bg-white text-slate-900 font-medium focus:outline-none focus:border-[#0078B8]"
             >
-              {['Navigasi & Percabangan', 'Interaksi Layer & State', 'Variabel & LMS'].map(
+              {['Navigasi & Percabangan', 'Interaksi Layer & State', 'Audio & Sound Effect', 'Variabel & LMS'].map(
                 (group) => (
                   <optgroup key={group} label={group}>
                     {ACTION_OPTIONS.filter((o) => o.group === group).map((opt) => (
@@ -433,6 +472,94 @@ export const TriggerWizardModal: React.FC<TriggerWizardModalProps> = ({
                 </div>
               </div>
             </>
+          )}
+
+          {action === 'play-sfx' && (
+            <>
+              <div className="grid grid-cols-3 items-center gap-3">
+                <label className="font-semibold text-slate-700">Sound Effect:</label>
+                <div className="col-span-2 flex items-center gap-1.5">
+                  <select
+                    data-testid="trigger-sfx-select"
+                    value={targetSfxId}
+                    onChange={(e) => {
+                      setTargetSfxId(e.target.value);
+                      playSoundEffect(e.target.value, sfxVolume);
+                    }}
+                    className="flex-1 px-2.5 py-1.5 rounded border border-violet-300 bg-white text-slate-900 font-medium"
+                  >
+                    {SOUND_EFFECT_CATALOG.map((sfx) => (
+                      <option key={sfx.id} value={sfx.id}>
+                        {String(sfx.order).padStart(2, '0')}. {sfx.name} ({sfx.durationRangeLabel})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => playSoundEffect(targetSfxId, sfxVolume)}
+                    title="Putar Pratinjau SFX"
+                    className="px-2.5 py-1.5 rounded bg-violet-600 hover:bg-violet-700 text-white font-semibold inline-flex items-center gap-1 shrink-0"
+                  >
+                    <Play className="w-3 h-3 fill-current" />
+                    <span>Tes</span>
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-3 items-center gap-3">
+                <label className="font-semibold text-slate-700">Volume SFX:</label>
+                <div className="col-span-2 flex items-center gap-2">
+                  <input
+                    type="range"
+                    min={15}
+                    max={100}
+                    step={5}
+                    value={Math.round(sfxVolume * 100)}
+                    onChange={(e) => setSfxVolume(Number(e.target.value) / 100)}
+                    className="flex-1 accent-violet-600 cursor-pointer"
+                  />
+                  <span className="text-[11px] font-mono text-slate-600 w-9 text-right">
+                    {Math.round(sfxVolume * 100)}%
+                  </span>
+                </div>
+              </div>
+            </>
+          )}
+
+          {action !== 'play-sfx' && (
+            <div className="grid grid-cols-3 items-center gap-3 pt-1">
+              <label className="font-semibold text-slate-700 flex items-center gap-1">
+                <AudioLines className="w-3.5 h-3.5 text-violet-600" />
+                <span>SFX Tambahan:</span>
+              </label>
+              <div className="col-span-2 flex items-center gap-1.5">
+                <select
+                  data-testid="trigger-companion-sfx-select"
+                  value={companionSfxId}
+                  onChange={(e) => {
+                    setCompanionSfxId(e.target.value);
+                    if (e.target.value) playSoundEffect(e.target.value, sfxVolume);
+                  }}
+                  className="flex-1 px-2.5 py-1.5 rounded border border-slate-300 bg-white text-slate-900"
+                >
+                  <option value="">Tanpa Sound Effect Tambahan</option>
+                  {SOUND_EFFECT_CATALOG.map((sfx) => (
+                    <option key={sfx.id} value={sfx.id}>
+                      {String(sfx.order).padStart(2, '0')}. {sfx.name} ({sfx.durationRangeLabel})
+                    </option>
+                  ))}
+                </select>
+                {companionSfxId && (
+                  <button
+                    type="button"
+                    onClick={() => playSoundEffect(companionSfxId, sfxVolume)}
+                    title="Tes Sound Effect"
+                    className="p-1.5 rounded bg-violet-100 hover:bg-violet-200 text-violet-700 shrink-0"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                  </button>
+                )}
+              </div>
+            </div>
           )}
 
           <div className="border-t border-slate-200 pt-3 space-y-3">
