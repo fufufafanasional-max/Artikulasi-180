@@ -13,7 +13,8 @@ import {
 import { getButtonPresetById } from '../data/buttonPresets';
 import { buildShapeSvgDataUrl } from '../data/shapes';
 import { buildCharacterSvgDataUrl } from '../data/characters';
-import { getStrokeDashArray } from './shapeEffects';
+import { applyColorOpacity, getStrokeDashArray, resolveShapeRenderParams } from './shapeEffects';
+import { buildLucideIconSvgDataUrl } from './iconLibrary';
 import { getQuizTypeMeta, getRelativeLuminance, parseCssColorToRgb, resolveQuizVisualTheme } from './quizTheme';
 import {
   interpolateRichTextVariables,
@@ -254,12 +255,16 @@ function loadVideoSafe(src: string, timeoutMs = 4000): Promise<HTMLVideoElement 
 }
 
 function getShapeAssetKey(el: CanvasElement): string {
+  if (el.iconName) {
+    return `icon::${el.id}::${el.iconName}::${el.textColor || '#0284C7'}::${el.iconStrokeWidth ?? 2}`;
+  }
   const variant = el.shapeVariant || 'rectangle';
   const fill = el.bgGradient || el.backgroundGradient || el.bgColor || '#0284C7';
+  const op = el.bgOpacity ?? 1;
   const stroke = el.borderColor || 'transparent';
   const sw = el.borderWidth ?? 0;
   const dash = getStrokeDashArray(el.borderStyle, Math.max(1, sw));
-  return `shape::${el.id}::${variant}::${fill}::${stroke}::${sw}::${dash || ''}::${el.width}x${el.height}`;
+  return `shape::${el.id}::${variant}::${fill}::${op}::${stroke}::${sw}::${dash || ''}::${el.width}x${el.height}`;
 }
 
 function getCharacterAssetKey(el: CanvasElement): string {
@@ -352,27 +357,42 @@ export async function preloadCourseVideoAssets(course: Course): Promise<CourseVi
       } else if (el.type === 'shape') {
         const key = getShapeAssetKey(el);
         if (!imageJobs.has(key)) {
-          const fill = el.bgColor || '#0284C7';
-          const stroke = el.borderColor || 'transparent';
-          const sw = el.borderWidth ?? 0;
-          const dash = getStrokeDashArray(el.borderStyle, Math.max(1, sw));
-          const svgDataUrl = buildShapeSvgDataUrl(
-            el.shapeVariant || 'rectangle',
-            fill,
-            stroke,
-            sw,
-            {
-              strokeDashArray: dash,
-              width: Math.max(20, el.width),
-              height: Math.max(20, el.height),
-              cornerRadius: el.borderRadius,
-              lineStartArrow: el.lineStartArrow,
-              lineEndArrow: el.lineEndArrow,
-              lineSketched: el.lineSketched,
-              backgroundGradient: el.bgGradient || el.backgroundGradient,
-            }
-          );
-          imageJobs.set(key, svgDataUrl);
+          if (el.iconName) {
+            const iconSvg = buildLucideIconSvgDataUrl(
+              el.iconName,
+              el.textColor || '#0284C7',
+              el.iconStrokeWidth ?? 2
+            );
+            if (iconSvg) imageJobs.set(key, iconSvg);
+          } else {
+            const resolved = resolveShapeRenderParams({
+              variant: el.shapeVariant || 'rectangle',
+              fill: el.bgColor,
+              fillOpacity: el.bgOpacity,
+              stroke: el.borderColor,
+              strokeWidth: el.borderWidth,
+              borderStyle: el.borderStyle,
+              shapeEffect: el.shapeEffect,
+              shadow: el.shadow,
+            });
+            const svgDataUrl = buildShapeSvgDataUrl(
+              el.shapeVariant || 'rectangle',
+              resolved.resolvedFill,
+              resolved.resolvedStroke,
+              resolved.resolvedStrokeWidth,
+              {
+                strokeDashArray: resolved.dashArray,
+                width: Math.max(20, el.width),
+                height: Math.max(20, el.height),
+                cornerRadius: el.borderRadius,
+                lineStartArrow: el.lineStartArrow,
+                lineEndArrow: el.lineEndArrow,
+                lineSketched: el.lineSketched,
+                backgroundGradient: el.bgGradient || el.backgroundGradient,
+              }
+            );
+            imageJobs.set(key, svgDataUrl);
+          }
         }
       } else if (el.type === 'character') {
         const key = getCharacterAssetKey(el);
@@ -758,12 +778,28 @@ function drawSlideMasterChrome(
   if (logoUrl) {
     const logoImg = assets.images.get(`url::${logoUrl}`);
     if (logoImg && logoImg.naturalHeight > 0) {
-      const targetH = Math.max(16, Math.min(52, master.logoHeightPx ?? master.logoHeight ?? 28));
-      const targetW = (logoImg.naturalWidth / logoImg.naturalHeight) * targetH;
-      const pos = master.logoPosition || 'top-right';
-      const lx = pos.includes('right') ? VIDEO_STAGE_W - targetW - 18 : 18;
-      const ly = pos.includes('bottom') ? VIDEO_STAGE_H - targetH - 14 : 12;
-      ctx.drawImage(logoImg, lx, ly, targetW, targetH);
+      const hasCustom =
+        typeof master.logoX === 'number' &&
+        typeof master.logoY === 'number' &&
+        typeof master.logoWidth === 'number' &&
+        typeof master.logoHeight === 'number';
+      if (hasCustom) {
+        const boxW = Math.max(24, Math.min(Math.round(VIDEO_STAGE_W * 0.8), master.logoWidth!));
+        const boxH = Math.max(16, Math.min(Math.round(VIDEO_STAGE_H * 0.7), master.logoHeight!));
+        const scale = Math.min(boxW / logoImg.naturalWidth, boxH / logoImg.naturalHeight);
+        const drawW = logoImg.naturalWidth * scale;
+        const drawH = logoImg.naturalHeight * scale;
+        const dx = master.logoX! + (boxW - drawW) / 2;
+        const dy = master.logoY! + (boxH - drawH) / 2;
+        ctx.drawImage(logoImg, dx, dy, drawW, drawH);
+      } else {
+        const targetH = Math.max(16, Math.min(180, master.logoHeightPx ?? master.logoHeight ?? 28));
+        const targetW = (logoImg.naturalWidth / logoImg.naturalHeight) * targetH;
+        const pos = master.logoPosition || 'top-right';
+        const lx = pos.includes('right') ? VIDEO_STAGE_W - targetW - 18 : 18;
+        const ly = pos.includes('bottom') ? VIDEO_STAGE_H - targetH - 14 : 12;
+        ctx.drawImage(logoImg, lx, ly, targetW, targetH);
+      }
     }
   }
 
@@ -1089,17 +1125,57 @@ function drawElement(
     return;
   }
 
-  // 2. SHAPE ELEMENT (exact preloaded SVG vector!)
+  // 2. SHAPE / ICON ELEMENT (exact preloaded SVG vector!)
   if (el.type === 'shape') {
     const key = getShapeAssetKey(el);
     const shapeImg = assets.images.get(key);
     ctx.save();
     applyShadowPreset(ctx, el.shadow);
+    if (el.iconName) {
+      const hasBg = Boolean(el.iconBgShape && el.iconBgShape !== 'none');
+      if (hasBg) {
+        const rad =
+          el.iconBgShape === 'circle'
+            ? Math.min(w, h) / 2
+            : el.iconBgShape === 'rounded'
+            ? el.borderRadius ?? 14
+            : 4;
+        drawRoundedRectPath(ctx, lx, ly, w, h, rad);
+        ctx.fillStyle = applyColorOpacity(el.bgColor || '#E0F2FE', el.bgOpacity) || 'transparent';
+        ctx.fill();
+        if (el.borderColor && (el.borderWidth ?? 0) > 0) {
+          ctx.strokeStyle = el.borderColor;
+          ctx.lineWidth = el.borderWidth ?? 1;
+          ctx.stroke();
+        }
+      }
+      clearShadow(ctx);
+      if (shapeImg) {
+        const padFrac = hasBg ? 0.21 : 0.06;
+        const iw = w * (1 - padFrac * 2);
+        const ih = h * (1 - padFrac * 2);
+        drawCoverImage(ctx, shapeImg, lx + w * padFrac, ly + h * padFrac, iw, ih, 'contain');
+      }
+      ctx.restore();
+      ctx.restore();
+      return;
+    }
     if (shapeImg) {
-      ctx.drawImage(shapeImg, lx, ly, w, h);
+      const resolved = resolveShapeRenderParams({
+        variant: el.shapeVariant || 'rectangle',
+        fill: el.bgColor,
+        fillOpacity: el.bgOpacity,
+        stroke: el.borderColor,
+        strokeWidth: el.borderWidth,
+      });
+      if (resolved.preserveAspect) {
+        drawCoverImage(ctx, shapeImg, lx, ly, w, h, 'contain');
+      } else {
+        ctx.drawImage(shapeImg, lx, ly, w, h);
+      }
     } else {
       drawRoundedRectPath(ctx, lx, ly, w, h, el.borderRadius ?? 8);
-      ctx.fillStyle = el.bgColor || '#0284C7';
+      ctx.fillStyle = applyColorOpacity(el.bgColor || '#0284C7', el.bgOpacity) || 'transparent';
       ctx.fill();
     }
     clearShadow(ctx);

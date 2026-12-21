@@ -1126,6 +1126,13 @@ export const ENTRANCE_ANIMATIONS: {
     { id: 'drop-scale', label: 'Drop Impact', shortLabel: 'Impact', category: '3D & Ekspresif' },
     { id: 'roll-in-left', label: 'Roll In Left', shortLabel: 'Roll ←', category: '3D & Ekspresif' },
     { id: 'roll-in-right', label: 'Roll In Right', shortLabel: 'Roll →', category: '3D & Ekspresif' },
+    {
+      id: 'roulette',
+      label: 'Roulette Spin',
+      shortLabel: 'Roulette',
+      category: '3D & Ekspresif',
+      description: 'Putaran roda roulette cepat yang melambat halus hingga berhenti presisi',
+    },
   ] as const
 ).map((item) => ({ ...item, group: item.category }));
 
@@ -1194,6 +1201,7 @@ export const EMPHASIS_ANIMATIONS: {
   { id: 'head-shake', label: 'Head Shake', shortLabel: 'Shake', group: '3D & Interaktif' },
   { id: 'wave-skew', label: 'Wave Skew', shortLabel: 'Wave', group: '3D & Interaktif' },
   { id: 'glitch-micro', label: 'Micro Glitch', shortLabel: 'Glitch', group: '3D & Interaktif' },
+  { id: 'roulette', label: 'Roulette Wheel', shortLabel: 'Roulette', group: '3D & Interaktif' },
 ];
 
 export const EXIT_ANIMATION_GROUPS = [

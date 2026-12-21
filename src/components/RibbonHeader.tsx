@@ -3093,6 +3093,8 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
                         onUpdateSlideMaster({
                           enabled: true,
                           logoPosition: e.target.value as SlideMasterConfig['logoPosition'],
+                          logoX: undefined,
+                          logoY: undefined,
                         })
                       }
                       className="w-full px-2 py-1 rounded border border-slate-300 text-[11px] bg-white"
@@ -3110,7 +3112,7 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
                     <input
                       type="range"
                       min={20}
-                      max={64}
+                      max={180}
                       step={2}
                       value={activeMaster.logoHeight}
                       onChange={(e) =>

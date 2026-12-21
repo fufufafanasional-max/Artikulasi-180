@@ -66,7 +66,8 @@ export type AnimationType =
   | 'boomerang-in'
   | 'spring-up'
   | 'newspaper-in'
-  | 'gravity-prism';
+  | 'gravity-prism'
+  | 'roulette';
 
 export type EmphasisAnimationType =
   | 'none'
@@ -113,7 +114,8 @@ export type EmphasisAnimationType =
   | 'jelly-bounce'
   | 'focus-pop'
   | 'swing-3d'
-  | 'aurora-pulse';
+  | 'aurora-pulse'
+  | 'roulette';
 
 export type ExitAnimationType =
   | 'none'
@@ -735,6 +737,9 @@ export interface SlideMasterConfig {
   logoSrc?: string;
   logoDataUrl?: string;
   logoPosition?: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+  logoX?: number;
+  logoY?: number;
+  logoWidth?: number;
   logoHeight?: number;
   logoHeightPx?: number;
   primaryColor?: string;

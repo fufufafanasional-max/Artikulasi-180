@@ -13,12 +13,7 @@ import {
   LineSketchedStyle,
   ShapeEffectConfig,
 } from '../types/course';
-import {
-  applyColorOpacity,
-  getShapeShadowDropFilter,
-  getStrokeDashArray,
-  resolveShapeEffectStyles,
-} from '../utils/shapeEffects';
+import { resolveShapeRenderParams } from '../utils/shapeEffects';
 
 interface ShapeGalleryPopoverProps {
   recentShapeIds: string[];
@@ -216,59 +211,45 @@ export const ShapeGraphic: React.FC<{
   fontFamily,
   textAlign = 'center',
 }) => {
-  const def = getShapeDefinition(variant);
-  const baseFill =
-    def.isLine
-      ? 'none'
-      : fill === undefined
-      ? '#0284C7'
-      : fill;
-  const resolvedFill = def.isLine ? 'none' : applyColorOpacity(baseFill, fillOpacity);
-
-  // Clean outline resolution so Sidebar 0px / No Outline ALWAYS stays synced with SVG
-  let resolvedStroke: string;
-  let resolvedStrokeWidth: number;
-  if (def.isLine) {
-    resolvedStroke =
-      !stroke || stroke === 'transparent' || stroke === 'none'
-        ? '#0284C7'
-        : stroke;
-    resolvedStrokeWidth = Math.max(1, strokeWidth ?? 3.5);
-  } else {
-    const explicitlyNoStroke =
-      stroke === '' ||
-      stroke === 'transparent' ||
-      stroke === 'none' ||
-      strokeWidth === 0;
-    if (explicitlyNoStroke) {
-      resolvedStroke = 'none';
-      resolvedStrokeWidth = 0;
-    } else {
-      resolvedStroke = stroke ?? (def.isCursor ? '#0F172A' : '#0369A1');
-      resolvedStrokeWidth = strokeWidth !== undefined ? strokeWidth : def.isCursor ? 3 : 2;
-    }
-  }
-
-  const dashArray = getStrokeDashArray(borderStyle, resolvedStrokeWidth || 2);
+  const resolved = React.useMemo(
+    () =>
+      resolveShapeRenderParams({
+        variant,
+        fill,
+        fillOpacity,
+        stroke,
+        strokeWidth,
+        borderStyle,
+        shapeEffect,
+        shadow,
+      }),
+    [variant, fill, fillOpacity, stroke, strokeWidth, borderStyle, shapeEffect, shadow]
+  );
 
   const svgUrl = React.useMemo(
     () =>
-      buildShapeSvgDataUrl(def.id, resolvedFill, resolvedStroke, resolvedStrokeWidth, {
-        strokeDashArray: dashArray,
-        lineStartArrow,
-        lineEndArrow,
-        lineSketched,
-        cornerRadius: borderRadius,
-        backgroundGradient,
-        width,
-        height,
-      }),
+      buildShapeSvgDataUrl(
+        resolved.defId,
+        resolved.resolvedFill,
+        resolved.resolvedStroke,
+        resolved.resolvedStrokeWidth,
+        {
+          strokeDashArray: resolved.dashArray,
+          lineStartArrow,
+          lineEndArrow,
+          lineSketched,
+          cornerRadius: borderRadius,
+          backgroundGradient,
+          width,
+          height,
+        }
+      ),
     [
-      def.id,
-      resolvedFill,
-      resolvedStroke,
-      resolvedStrokeWidth,
-      dashArray,
+      resolved.defId,
+      resolved.resolvedFill,
+      resolved.resolvedStroke,
+      resolved.resolvedStrokeWidth,
+      resolved.dashArray,
       lineStartArrow,
       lineEndArrow,
       lineSketched,
@@ -279,17 +260,13 @@ export const ShapeGraphic: React.FC<{
     ]
   );
 
-  const fx = React.useMemo(() => resolveShapeEffectStyles(shapeEffect), [shapeEffect]);
-  const quickShadowFilter = getShapeShadowDropFilter(shadow);
-  const combinedFilter = [fx.filterCss, quickShadowFilter].filter(Boolean).join(' ') || undefined;
-
-  const isBoxOrOvalShape =
-    def.id === 'rectangle' ||
-    def.id === 'rounded-rectangle' ||
-    def.id === 'rounded-rect' ||
-    def.id === 'oval' ||
-    def.id === 'pill' ||
-    def.id === 'flowchart-process';
+  const { fx, combinedFilter, isBoxOrOvalShape } = resolved;
+  const def = {
+    id: resolved.defId,
+    isLine: resolved.isLine,
+    isCursor: resolved.isCursor,
+    preserveAspect: resolved.preserveAspect,
+  };
 
   return (
     <div

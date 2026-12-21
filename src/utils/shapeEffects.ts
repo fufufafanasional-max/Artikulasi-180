@@ -139,20 +139,129 @@ export function getElementBoxShadowCss(shadow?: ElementShadowPreset): string | u
 
 export function applyColorOpacity(color?: string, opacity = 1): string {
   if (!color || color === 'transparent' || color === 'none') return 'transparent';
-  const clamped = Math.max(0, Math.min(1, opacity));
+  const trimmed = color.trim();
+  if (!trimmed || trimmed === 'transparent' || trimmed === 'none') return 'transparent';
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(opacity) ? opacity : 1));
   if (clamped <= 0.005) return 'transparent';
-  if (clamped >= 0.999) return color;
-  const hex = color.match(/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/);
+  if (clamped >= 0.999) return trimmed;
+  const hex = trimmed.match(/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/);
   if (hex) {
     let h = hex[1];
-    if (h.length === 3) h = h.split('').map((c) => c + c).join('');
+    let existingAlpha = 1;
+    if (h.length === 3) {
+      h = h.split('').map((c) => c + c).join('');
+    } else if (h.length === 8) {
+      existingAlpha = parseInt(h.slice(6, 8), 16) / 255;
+      h = h.slice(0, 6);
+    }
     const num = parseInt(h, 16);
     const r = (num >> 16) & 255;
     const g = (num >> 8) & 255;
     const b = num & 255;
-    return `rgba(${r}, ${g}, ${b}, ${clamped.toFixed(2)})`;
+    const finalAlpha = Math.max(0, Math.min(1, existingAlpha * clamped));
+    return `rgba(${r}, ${g}, ${b}, ${finalAlpha.toFixed(2)})`;
   }
-  return color;
+  const rgbaMatch = trimmed.match(
+    /^rgba?\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)(?:\s*,\s*(\d*(?:\.\d+)?))?\s*\)$/i
+  );
+  if (rgbaMatch) {
+    const r = Math.round(Number(rgbaMatch[1]));
+    const g = Math.round(Number(rgbaMatch[2]));
+    const b = Math.round(Number(rgbaMatch[3]));
+    const existingAlpha = rgbaMatch[4] !== undefined ? Number(rgbaMatch[4]) : 1;
+    const finalAlpha = Math.max(0, Math.min(1, existingAlpha * clamped));
+    return `rgba(${r}, ${g}, ${b}, ${finalAlpha.toFixed(2)})`;
+  }
+  return trimmed;
+}
+
+export interface ShapeRenderParamInput {
+  variant?: string;
+  fill?: string;
+  fillOpacity?: number;
+  stroke?: string;
+  strokeWidth?: number;
+  borderStyle?: LineDashStyle;
+  shapeEffect?: ShapeEffectConfig;
+  shadow?: ElementShadowPreset;
+}
+
+export interface ResolvedShapeRenderParams {
+  defId: string;
+  isLine: boolean;
+  isCursor: boolean;
+  preserveAspect: boolean;
+  isBoxOrOvalShape: boolean;
+  resolvedFill: string;
+  resolvedStroke: string;
+  resolvedStrokeWidth: number;
+  dashArray?: string;
+  combinedFilter?: string;
+  fx: ResolvedShapeEffectStyles;
+}
+
+/**
+ * Single source of truth for vector shape fill, opacity, outline, dash, and filter resolution
+ * shared across SlideCanvas (Editor), PreviewPlayerModal (Preview), scormExporter, and MP4 renderer.
+ */
+export function resolveShapeRenderParams(input: ShapeRenderParamInput): ResolvedShapeRenderParams {
+  const def = getShapeDefinition(input.variant);
+  const baseFill = def.isLine ? 'none' : input.fill === undefined ? '#0284C7' : input.fill;
+  const effectiveFillOpacity =
+    input.fillOpacity !== undefined ? input.fillOpacity : input.shapeEffect?.fillOpacity ?? 1;
+  const resolvedFill = def.isLine ? 'none' : applyColorOpacity(baseFill, effectiveFillOpacity);
+
+  let resolvedStroke: string;
+  let resolvedStrokeWidth: number;
+  if (def.isLine) {
+    const rawStroke =
+      !input.stroke || input.stroke === 'transparent' || input.stroke === 'none'
+        ? '#0284C7'
+        : input.stroke;
+    resolvedStroke = applyColorOpacity(rawStroke, input.shapeEffect?.strokeOpacity ?? 1);
+    resolvedStrokeWidth = Math.max(1, input.strokeWidth ?? 3.5);
+  } else {
+    const explicitlyNoStroke =
+      input.stroke === '' ||
+      input.stroke === 'transparent' ||
+      input.stroke === 'none' ||
+      input.strokeWidth === 0;
+    if (explicitlyNoStroke) {
+      resolvedStroke = 'none';
+      resolvedStrokeWidth = 0;
+    } else {
+      const rawStroke = input.stroke ?? (def.isCursor ? '#0F172A' : '#0369A1');
+      resolvedStroke = applyColorOpacity(rawStroke, input.shapeEffect?.strokeOpacity ?? 1);
+      resolvedStrokeWidth = input.strokeWidth !== undefined ? input.strokeWidth : def.isCursor ? 3 : 2;
+    }
+  }
+
+  const dashArray = getStrokeDashArray(input.borderStyle, resolvedStrokeWidth || 2);
+  const fx = resolveShapeEffectStyles(input.shapeEffect);
+  const quickShadowFilter = getShapeShadowDropFilter(input.shadow);
+  const combinedFilter = [fx.filterCss, quickShadowFilter].filter(Boolean).join(' ') || undefined;
+
+  const isBoxOrOvalShape =
+    def.id === 'rectangle' ||
+    def.id === 'rounded-rectangle' ||
+    def.id === 'rounded-rect' ||
+    def.id === 'oval' ||
+    def.id === 'pill' ||
+    def.id === 'flowchart-process';
+
+  return {
+    defId: def.id,
+    isLine: Boolean(def.isLine),
+    isCursor: Boolean(def.isCursor),
+    preserveAspect: Boolean(def.preserveAspect),
+    isBoxOrOvalShape,
+    resolvedFill,
+    resolvedStroke,
+    resolvedStrokeWidth,
+    dashArray,
+    combinedFilter,
+    fx,
+  };
 }
 
 export interface ShapeReflectionStyle {

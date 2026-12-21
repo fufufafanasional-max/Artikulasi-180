@@ -23,12 +23,28 @@ import {
   resolveButtonBoxShadow,
 } from '../data/buttonPresets';
 import { SHAPE_CATALOG, buildShapeSvgMarkup } from '../data/shapes';
-import { getShapeShadowDropFilter, LINE_DASH_OPTIONS, LINE_ARROW_OPTIONS, LINE_SKETCHED_OPTIONS } from './shapeEffects';
+import {
+  applyColorOpacity,
+  getShapeShadowDropFilter,
+  LINE_DASH_OPTIONS,
+  LINE_ARROW_OPTIONS,
+  LINE_SKETCHED_OPTIONS,
+  resolveShapeRenderParams,
+} from './shapeEffects';
+import { buildLucideIconSvgDataUrl } from './iconLibrary';
 import {
   resolveElementShadowCss,
   computeMultiAlign,
   computeMultiDistribute,
   computeMultiMatchSize,
+  normalizeMarqueeBox,
+  computeMarqueeIntersectingIds,
+  shouldActivateDrag,
+  isValidMarqueeDrag,
+  computeHandleHitScale,
+  clampMasterLogoRect,
+  computeMasterLogoSnapPosition,
+  resolveSlideMasterLogoRect,
 } from './canvasTransform';
 import { computeSceneFlowLayout } from './storyFlow';
 import {
@@ -1290,7 +1306,7 @@ test('Triggered image/button/shape tactile press effect (no pulsing glow), harde
   const zip = await JSZip.loadAsync(await blob.arrayBuffer());
   const html = await zip.file('index.html')!.async('string');
   assert.ok(html.includes('.trigger-tactile-press'), 'SCORM HTML must include .trigger-tactile-press styling');
-  assert.ok(html.includes("d.classList.add('trigger-tactile-press')"), 'SCORM HTML must apply trigger-tactile-press to triggered image/button/shape');
+  assert.ok(html.includes("pressWrap.classList.add('trigger-tactile-press')"), 'SCORM HTML must apply trigger-tactile-press to triggered image/button/shape');
   assert.ok(!html.includes('slTriggerPulseGlow'), 'SCORM HTML must NOT include cancelled pulsing glow');
   assert.ok(!html.includes('trigger-pulse-glow'), 'SCORM HTML must NOT include cancelled trigger-pulse-glow class');
   assert.ok(html.includes('slLanjutRedPulse'), 'SCORM HTML must keep slLanjutRedPulse for Quiz & Polling');
@@ -1373,6 +1389,520 @@ test('SCORM/HTML5 parity: all 30 slide transitions & object animations, top-righ
   // Touch swipe handler in SCORM
   assert.ok(html.includes('bindTouchSwipe') && html.includes("stageOuter.addEventListener('touchstart'"), 'SCORM export must wire touch swipe navigation on reading slides');
 });
+
+test('Canvas drag/resize helpers: 3px activation deadzone, 14px marquee guard, 4-direction marquee intersection, and zoom-compensated handle scaling', () => {
+  assert.equal(shouldActivateDrag(100, 100, 101, 101), false, '1px click tremor must not start dragging');
+  assert.equal(shouldActivateDrag(100, 100, 103, 100), true, '>=3px drag must activate move');
+
+  assert.equal(isValidMarqueeDrag(200, 200, 208, 205), false, 'Tiny slip near a resize handle must not trigger marquee multi-select');
+  assert.equal(isValidMarqueeDrag(200, 200, 218, 204), true, 'Intentional drag >=14px must trigger marquee selection');
+
+  const norm = normalizeMarqueeBox({ x: 300, y: 250, width: -120, height: -80 });
+  assert.deepEqual(norm, { x: 180, y: 170, width: 120, height: 80 });
+
+  const baseCourse = createDefaultCourse();
+  const sampleEl = baseCourse.slides[0].layers[0].elements[0];
+  const items = [
+    { ...sampleEl, id: 'a', x: 200, y: 180, width: 80, height: 50, hidden: false, locked: false },
+    { ...sampleEl, id: 'b', x: 500, y: 400, width: 80, height: 50, hidden: false, locked: false },
+  ];
+  assert.deepEqual(
+    computeMarqueeIntersectingIds(items, { x: 300, y: 250, width: -120, height: -80 }),
+    ['a'],
+    'Right-to-left / bottom-to-top marquee must select only intersecting element'
+  );
+
+  // At 61% zoom (user screenshot), handles scale up cleanly for easy grabbing
+  const scaleAt61 = computeHandleHitScale(0.61);
+  assert.ok(scaleAt61 > 1.5 && scaleAt61 <= 2.1, `Expected zoom-compensated handle scale >1.5 at 61% zoom, got ${scaleAt61}`);
+  assert.equal(computeHandleHitScale(1), 1);
+  assert.ok(computeHandleHitScale(2) >= 0.75, 'Handle hit scale must stay clamped at high zoom');
+});
+
+test('SCORM 1.2 visual fidelity (backgroundImage, overlay, richTextHtml, bgGradient, numeric fontWeight) and safe deferred last-slide completion', async () => {
+  const course = createDefaultCourse();
+  const tinyPngDataUrl = 'data:image/png;base64,' + 'A'.repeat(2400);
+  course.slides[0].backgroundImage = tinyPngDataUrl;
+  course.slides[0].backgroundOverlayColor = '#0F172A';
+  course.slides[0].backgroundOverlayOpacity = 0.25;
+  const baseEl = course.slides[0].layers[0].elements[0];
+  baseEl.text = 'T.A.L.K';
+  baseEl.textColor = '#0F172A';
+  baseEl.richTextHtml = '<span style="color:#FFFFFF;font-weight:800">T.A.L.K</span>';
+  baseEl.fontWeight = 'semibold';
+  baseEl.bgGradient = 'linear-gradient(135deg, #10B981, #059669)';
+  baseEl.buttonStyle = '3d';
+
+  const lastSlide = course.slides[course.slides.length - 1];
+  lastSlide.quiz = undefined;
+  lastSlide.triggers = [];
+
+  const { blob, files } = await buildCourseExportZip(course, 'scorm12');
+  const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+  const html = await zip.file('index.html')!.async('string');
+  const driverJs = await zip.file('scormdriver.js')!.async('string');
+  const manifestXml = await zip.file('imsmanifest.xml')!.async('string');
+
+  assert.ok(files.some((f) => f.startsWith('media/asset-') && f.endsWith('.png')), 'backgroundImage data URL must be extracted into media/asset-*.png');
+  assert.ok(manifestXml.includes('media/asset-'), 'imsmanifest.xml must list extracted backgroundImage asset');
+  assert.ok(html.includes('slide.backgroundImage'), 'SCORM player must render slide.backgroundImage');
+  assert.ok(html.includes('slide.backgroundOverlayOpacity'), 'SCORM player must render slide background overlay');
+  assert.ok(html.includes('_exportedRichHtml'), 'SCORM player must bake and render richTextHtml');
+  assert.ok(html.includes('color:#FFFFFF;font-weight:800'), 'Sanitized richTextHtml white span must be preserved in SCORM payload');
+  assert.ok(html.includes('linear-gradient(135deg, #10B981, #059669)'), 'bgGradient must be preserved in SCORM payload');
+  assert.ok(html.includes('"_exportedFontWeight":"600"'), 'semibold fontWeight must be mapped to valid CSS numeric 600');
+  assert.ok(html.includes('.el-anim-wrap{position:absolute;z-index:2}'), 'Elements must layer cleanly above z-index:0 background image');
+
+  assert.ok(
+    html.includes('setProgress(slide.numberLabel, pct, false)'),
+    'Entering any slide (including the last slide) must NOT prematurely mark SCORM completed'
+  );
+  assert.ok(driverJs.includes('reportCompletion:'), 'scormdriver.js must expose explicit reportCompletion');
+
+  const cmiStore: Record<string, string> = {};
+  const mockWindow: Record<string, unknown> = {
+    location: { search: '' },
+    API: {
+      LMSInitialize: () => 'true',
+      LMSGetValue: (k: string) => cmiStore[k] || '',
+      LMSSetValue: (k: string, v: string) => {
+        cmiStore[k] = String(v);
+        return 'true';
+      },
+      LMSCommit: () => 'true',
+      LMSFinish: () => 'true',
+    },
+  };
+  const runDriver = new Function('window', 'localStorage', driverJs);
+  runDriver(mockWindow, { getItem: () => '', setItem: () => {}, removeItem: () => {} });
+  const lms = mockWindow.ArtikulasiLMS as {
+    init: () => void;
+    setProgress: (label: string, pct: number, allowComplete?: boolean) => void;
+    reportScore: (pct: number, passed: boolean, finalize?: boolean) => void;
+    reportCompletion: (pct: number, passed: boolean, hasQuizzes: boolean) => void;
+  };
+  lms.init();
+  assert.equal(cmiStore['cmi.core.lesson_status'], 'incomplete');
+
+  lms.setProgress('1.3', 100, false);
+  assert.equal(cmiStore['cmi.core.lesson_location'], '1.3');
+  assert.equal(
+    cmiStore['cmi.core.lesson_status'],
+    'incomplete',
+    'Entering the last video slide must keep lesson_status as incomplete so LMS never auto-closes it after 1s'
+  );
+
+  lms.reportScore(80, true, false);
+  assert.equal(cmiStore['cmi.core.score.raw'], '80');
+  assert.equal(cmiStore['cmi.core.lesson_status'], 'incomplete');
+
+  lms.reportCompletion(100, true, false);
+  assert.equal(cmiStore['cmi.core.lesson_status'], 'completed');
+});
+
+test('Roulette animation, Slide Master free logo geometry, and top-right SCORM chromeless dock work accurately', async () => {
+  assert.ok(
+    ENTRANCE_ANIMATIONS.some((a) => a.id === 'roulette' && a.label.includes('Roulette')),
+    'Entrance animations must include Roulette Spin'
+  );
+  assert.ok(
+    EMPHASIS_ANIMATIONS.some((a) => a.id === 'roulette' && a.label.includes('Roulette')),
+    'Emphasis animations must include Roulette Wheel'
+  );
+
+  // Slide Master logo geometry math
+  const clamped = clampMasterLogoRect({ x: -30, y: 600, width: 140, height: 60 });
+  assert.equal(clamped.x, 0);
+  assert.equal(clamped.y, 480);
+  assert.equal(clamped.width, 140);
+  assert.equal(clamped.height, 60);
+
+  const snapBR = computeMasterLogoSnapPosition('bottom-right', 160, 50);
+  assert.equal(snapBR.x, 960 - 160 - 20);
+  assert.equal(snapBR.y, 540 - 50 - 22);
+
+  const customRect = resolveSlideMasterLogoRect({
+    logoPosition: 'top-right',
+    logoX: 120,
+    logoY: 85,
+    logoWidth: 210,
+    logoHeight: 72,
+  });
+  assert.equal(customRect.isCustom, true);
+  assert.deepEqual(
+    { x: customRect.x, y: customRect.y, width: customRect.width, height: customRect.height },
+    { x: 120, y: 85, width: 210, height: 72 }
+  );
+
+  const legacyRect = resolveSlideMasterLogoRect({ logoPosition: 'top-left', logoHeight: 40 });
+  assert.equal(legacyRect.isCustom, false);
+  assert.equal(legacyRect.x, 20);
+  assert.equal(legacyRect.y, 16);
+
+  // SCORM export includes Roulette CSS, custom Slide Master logo coords, and top-right dock next to mute button
+  const course = createDefaultCourse();
+  course.slideMaster = {
+    ...(course.slideMaster ?? {
+      enabled: true,
+      brandName: 'Demo',
+      footerText: '',
+      showSlideNumber: false,
+      accentColor: '#0284C7',
+      backgroundColor: '#FFFFFF',
+      headingFont: 'sans',
+      bodyFont: 'sans',
+    }),
+    enabled: true,
+    logoSrc: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><rect width="120" height="40" fill="%230284C7"/></svg>',
+    logoX: 144,
+    logoY: 28,
+    logoWidth: 180,
+    logoHeight: 54,
+  };
+  const { blob } = await buildCourseExportZip(course, 'scorm12');
+  const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+  const html = await zip.file('index.html')!.async('string');
+
+  assert.ok(html.includes('.anim-roulette'), 'SCORM CSS must include .anim-roulette');
+  assert.ok(html.includes('.emph-roulette'), 'SCORM CSS must include .emph-roulette');
+  assert.ok(html.includes('@keyframes slRouletteIn'), 'SCORM CSS must include @keyframes slRouletteIn');
+  assert.ok(html.includes('@keyframes slRouletteLoop'), 'SCORM CSS must include @keyframes slRouletteLoop');
+  assert.ok(
+    html.includes('typeof sm.logoX === \'number\'') && html.includes('"logoX":144') && html.includes('"logoWidth":180'),
+    'SCORM export must preserve and render custom Slide Master logoX/logoY/logoWidth/logoHeight'
+  );
+  const controlsIdx = html.indexOf('id="chromelessControls"');
+  const dockIdx = html.indexOf('id="chromelessDock"');
+  const muteIdx = html.indexOf('id="scormMuteBtn"');
+  assert.ok(
+    controlsIdx > 0 && dockIdx > controlsIdx && muteIdx > dockIdx,
+    'SCORM chromelessDock must sit inside chromelessControls right beside scormMuteBtn at top-right'
+  );
+});
+
+test('All 157 advanced Entrance, Emphasis, Exit & Slide Transition presets are synced across Studio CSS, SCORM CSS, and MP4 math with zero basic from/to keyframes', async () => {
+  const fs = await import('node:fs');
+  const { SCORM_MOTION_CSS } = await import('./scormMotionCss');
+  const { evaluateElementVideoTransform, evaluateSlideTransitionState } = await import('./videoAnimationMath');
+
+  const indexCss = fs.readFileSync('src/index.css', 'utf8');
+
+  // 1. Every single active preset must exist in BOTH src/index.css and SCORM_MOTION_CSS
+  const activeEntrances = ENTRANCE_ANIMATIONS.filter((a) => a.id !== 'none');
+  const activeEmphases = EMPHASIS_ANIMATIONS.filter((a) => a.id !== 'none');
+  const activeExits = EXIT_ANIMATIONS.filter((a) => a.id !== 'none');
+  const activeTransitions = SLIDE_TRANSITIONS.filter((t) => t.id !== 'none');
+
+  assert.ok(activeEntrances.length >= 53, `Expected >=53 active entrances, got ${activeEntrances.length}`);
+  assert.ok(activeEmphases.length >= 44, `Expected >=44 active emphases, got ${activeEmphases.length}`);
+  assert.ok(activeExits.length >= 30, `Expected >=30 active exits, got ${activeExits.length}`);
+  assert.equal(activeTransitions.length, 30, 'Expected 30 active transitions');
+
+  for (const a of activeEntrances) {
+    assert.ok(SCORM_MOTION_CSS.includes(`.anim-${a.id} {`), `SCORM_MOTION_CSS missing .anim-${a.id}`);
+    assert.ok(indexCss.includes(`.anim-${a.id} {`), `src/index.css missing .anim-${a.id}`);
+  }
+  for (const e of activeEmphases) {
+    assert.ok(SCORM_MOTION_CSS.includes(`.emph-${e.id} {`), `SCORM_MOTION_CSS missing .emph-${e.id}`);
+    assert.ok(indexCss.includes(`.emph-${e.id} {`), `src/index.css missing .emph-${e.id}`);
+  }
+  for (const x of activeExits) {
+    assert.ok(SCORM_MOTION_CSS.includes(`.exit-${x.id} {`), `SCORM_MOTION_CSS missing .exit-${x.id}`);
+    assert.ok(indexCss.includes(`.exit-${x.id} {`), `src/index.css missing .exit-${x.id}`);
+  }
+  for (const tr of activeTransitions) {
+    assert.ok(SCORM_MOTION_CSS.includes(`.trans-${tr.id} {`), `SCORM_MOTION_CSS missing .trans-${tr.id}`);
+    assert.ok(indexCss.includes(`.trans-${tr.id} {`), `src/index.css missing .trans-${tr.id}`);
+  }
+
+  // 2. Zero basic 2-step `from {` / `to {` keyframes remain in SCORM_MOTION_CSS
+  assert.ok(!/\bfrom\s*\{/.test(SCORM_MOTION_CSS), 'SCORM_MOTION_CSS must use multi-stage percentage keyframes instead of basic from/to');
+  assert.ok(!/\bto\s*\{/.test(SCORM_MOTION_CSS), 'SCORM_MOTION_CSS must use multi-stage percentage keyframes instead of basic from/to');
+
+  // 3. Every transition ::after optical shader must have pointer-events: none, and .trans-fade must remain free of ::after
+  const afterBlocks = SCORM_MOTION_CSS.match(/\.trans-[a-z0-9-]+::after\s*\{[^}]+\}/g) ?? [];
+  assert.ok(afterBlocks.length >= 20, `Expected >=20 optical shader ::after transitions, got ${afterBlocks.length}`);
+  for (const block of afterBlocks) {
+    assert.ok(block.includes('pointer-events: none'), `Transition shader block must set pointer-events: none -> ${block.slice(0, 60)}`);
+  }
+  assert.ok(!SCORM_MOTION_CSS.includes('.trans-fade::after'), '.trans-fade must NOT define ::after so modal backdrops stay clean');
+
+  // 4. MP4 videoAnimationMath returns finite transforms & valid [0,1] opacity across every preset & time slice
+  const sampleEl: CanvasElement = {
+    id: 'el-motion-test',
+    type: 'shape',
+    shapeVariant: 'rounded-rect',
+    name: 'Test Card',
+    x: 100,
+    y: 100,
+    width: 240,
+    height: 120,
+    startTime: 0,
+    duration: 4,
+    animation: { entrance: 'fade', durationMs: 600, delayMs: 0, easing: 'smooth' },
+  };
+  for (const a of activeEntrances) {
+    for (const sec of [0.05, 0.2, 0.35, 0.55, 1.0]) {
+      const tf = evaluateElementVideoTransform(
+        { ...sampleEl, animation: { entrance: a.id, durationMs: 600, delayMs: 0, easing: 'smooth' } },
+        sec,
+        5
+      );
+      assert.ok(Number.isFinite(tf.opacity) && tf.opacity >= 0 && tf.opacity <= 1, `Entrance ${a.id} invalid opacity at ${sec}s`);
+      assert.ok(Number.isFinite(tf.translateX) && Number.isFinite(tf.translateY), `Entrance ${a.id} NaN translate`);
+      assert.ok(Number.isFinite(tf.scaleX) && Number.isFinite(tf.scaleY) && tf.scaleX > 0 && tf.scaleY > 0, `Entrance ${a.id} invalid scale`);
+      assert.ok(Number.isFinite(tf.rotationDeg) && Number.isFinite(tf.blurPx) && tf.blurPx >= 0, `Entrance ${a.id} invalid rot/blur`);
+    }
+  }
+  for (const e of activeEmphases) {
+    for (const sec of [0.9, 1.5, 2.4, 3.2]) {
+      const tf = evaluateElementVideoTransform(
+        { ...sampleEl, animation: { entrance: 'none', emphasis: e.id, durationMs: 500, delayMs: 0 } },
+        sec,
+        5
+      );
+      assert.ok(Number.isFinite(tf.opacity) && tf.opacity >= 0 && tf.opacity <= 1, `Emphasis ${e.id} invalid opacity`);
+      assert.ok(Number.isFinite(tf.scaleX) && tf.scaleX > 0 && Number.isFinite(tf.rotationDeg), `Emphasis ${e.id} invalid transform`);
+    }
+  }
+  for (const x of activeExits) {
+    for (const sec of [3.55, 3.7, 3.85, 3.98]) {
+      const tf = evaluateElementVideoTransform(
+        { ...sampleEl, animation: { entrance: 'none', exit: x.id, exitDurationMs: 500, durationMs: 500, delayMs: 0 } },
+        sec,
+        5
+      );
+      assert.ok(Number.isFinite(tf.opacity) && tf.opacity >= 0 && tf.opacity <= 1, `Exit ${x.id} invalid opacity`);
+      assert.ok(Number.isFinite(tf.scaleX) && tf.scaleX > 0 && Number.isFinite(tf.blurPx), `Exit ${x.id} invalid transform`);
+    }
+  }
+  for (const tr of activeTransitions) {
+    for (const p of [0, 0.15, 0.5, 0.85, 1]) {
+      const st = evaluateSlideTransitionState(tr.id, p, 960, 540);
+      assert.ok(Number.isFinite(st.fromAlpha) && st.fromAlpha >= 0 && st.fromAlpha <= 1, `Transition ${tr.id} invalid fromAlpha`);
+      assert.ok(Number.isFinite(st.toAlpha) && st.toAlpha >= 0 && st.toAlpha <= 1, `Transition ${tr.id} invalid toAlpha`);
+      assert.ok(Number.isFinite(st.fromScale) && st.fromScale > 0 && Number.isFinite(st.toScale) && st.toScale > 0, `Transition ${tr.id} invalid scale`);
+      assert.ok(Number.isFinite(st.fromBlurPx) && st.fromBlurPx >= 0 && Number.isFinite(st.toBlurPx) && st.toBlurPx >= 0, `Transition ${tr.id} invalid blur`);
+    }
+  }
+});
+
+test('Unified shape & icon render helpers preserve bgOpacity, transparent fills, line defaults, and Lucide SVGs', () => {
+  assert.equal(applyColorOpacity('#7C2D12', 0), 'transparent');
+  assert.equal(applyColorOpacity('#7C2D12', 0.25), 'rgba(124, 45, 18, 0.25)');
+  assert.equal(applyColorOpacity('#f0a', 0.5), 'rgba(255, 0, 170, 0.50)');
+  assert.equal(applyColorOpacity('rgb(10, 20, 30)', 0.4), 'rgba(10, 20, 30, 0.40)');
+  assert.equal(applyColorOpacity('rgba(10, 20, 30, 0.5)', 0.5), 'rgba(10, 20, 30, 0.25)');
+
+  const translucentBox = resolveShapeRenderParams({
+    variant: 'rectangle',
+    fill: '#7C2D12',
+    fillOpacity: 0.25,
+    stroke: '#FFFFFF',
+    strokeWidth: 2,
+  });
+  assert.equal(translucentBox.resolvedFill, 'rgba(124, 45, 18, 0.25)');
+  assert.equal(translucentBox.resolvedStroke, '#FFFFFF');
+  assert.equal(translucentBox.resolvedStrokeWidth, 2);
+
+  const outlineOnly = resolveShapeRenderParams({
+    variant: 'rounded-rect',
+    fill: '#7C2D12',
+    fillOpacity: 0,
+    stroke: '#EF4444',
+    strokeWidth: 3,
+  });
+  assert.equal(outlineOnly.resolvedFill, 'transparent');
+  assert.equal(outlineOnly.resolvedStroke, '#EF4444');
+
+  const flowLine = resolveShapeRenderParams({
+    variant: 'line-arrow',
+    stroke: undefined,
+    strokeWidth: undefined,
+  });
+  assert.equal(flowLine.isLine, true);
+  assert.equal(flowLine.resolvedFill, 'none');
+  assert.equal(flowLine.resolvedStroke, '#0284C7');
+  assert.ok(flowLine.resolvedStrokeWidth >= 3, 'Flow lines must default to visible stroke width');
+
+  const iconUrl = buildLucideIconSvgDataUrl('Award', '#F59E0B', 2.2);
+  assert.ok(iconUrl && iconUrl.startsWith('data:image/svg+xml;charset=utf-8,'));
+  const decodedIcon = decodeURIComponent(iconUrl.split(',')[1]);
+  assert.ok(decodedIcon.includes('<svg') && decodedIcon.includes('#F59E0B'));
+});
+
+test('SCORM publish matches Editor/Preview for translucent shapes, icons, opacity/rotation isolation, timeline auto-hide, image crop, markers, and triggers', async () => {
+  const course = createDefaultCourse();
+  course.variables = { nama: 'Budi', skor: 90 };
+  course.slideMaster = {
+    ...DEFAULT_SLIDE_MASTER,
+    enabled: true,
+    hideOnFirstSlide: false,
+    brandName: 'LOTTE ACADEMY',
+    headerBarEnabled: true,
+    accentBarPosition: 'top',
+    accentBarColor: '#E11D48',
+    showSlideNumber: true,
+    footerText: 'Confidential',
+  };
+  const slide = course.slides[0];
+  slide.backgroundColor = '#0F172A';
+  slide.duration = 20;
+  slide.layers[0].elements = [
+    {
+      id: 'el-translucent-brown',
+      type: 'shape',
+      shapeVariant: 'rectangle',
+      name: 'Highlight Chart',
+      x: 500,
+      y: 380,
+      width: 240,
+      height: 44,
+      bgColor: '#7C2D12',
+      bgOpacity: 0.25,
+      opacity: 0.4,
+      rotation: 12,
+      flipX: true,
+      startTime: 0.5,
+      duration: 3,
+      animation: { entrance: 'fade', emphasis: 'pulse', exit: 'none', durationMs: 500, delayMs: 0 },
+    },
+    {
+      id: 'el-outline-box',
+      type: 'shape',
+      shapeVariant: 'rounded-rect',
+      name: 'Kotak Outline',
+      x: 100,
+      y: 120,
+      width: 180,
+      height: 80,
+      bgColor: '#7C2D12',
+      bgOpacity: 0,
+      borderColor: '#EF4444',
+      borderWidth: 3,
+      startTime: 0,
+      duration: 20,
+      animation: { entrance: 'none', durationMs: 400, delayMs: 0 },
+    },
+    {
+      id: 'el-flow-line',
+      type: 'shape',
+      shapeVariant: 'line-arrow',
+      name: 'Panah Alur',
+      x: 120,
+      y: 250,
+      width: 180,
+      height: 40,
+      startTime: 0,
+      duration: 20,
+      animation: { entrance: 'none', durationMs: 400, delayMs: 0 },
+    },
+    {
+      id: 'el-lucide-icon',
+      type: 'shape',
+      iconName: 'Award',
+      iconBgShape: 'circle',
+      iconStrokeWidth: 2,
+      name: 'Ikon Penghargaan',
+      x: 340,
+      y: 120,
+      width: 64,
+      height: 64,
+      bgColor: '#FEF3C7',
+      bgOpacity: 0.85,
+      textColor: '#D97706',
+      startTime: 0,
+      duration: 20,
+      animation: { entrance: 'none', durationMs: 400, delayMs: 0 },
+    },
+    {
+      id: 'el-cropped-img',
+      type: 'image',
+      name: 'Foto Fokus',
+      x: 440,
+      y: 100,
+      width: 220,
+      height: 140,
+      src: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      imageCropX: 25,
+      imageCropY: 75,
+      imageCropZoom: 1.5,
+      startTime: 0,
+      duration: 20,
+      animation: { entrance: 'none', durationMs: 400, delayMs: 0 },
+    },
+    {
+      id: 'el-marker-info',
+      type: 'marker',
+      name: 'Info Penting',
+      x: 700,
+      y: 120,
+      width: 36,
+      height: 36,
+      bgColor: '#0284C7',
+      textColor: '#FFFFFF',
+      markerIcon: 'lightbulb',
+      markerPulse: 'ripple',
+      markerTitle: 'Halo %nama%',
+      markerBody: 'Skor Anda {{skor}}',
+      startTime: 0,
+      duration: 20,
+      animation: { entrance: 'none', durationMs: 400, delayMs: 0 },
+    },
+  ];
+
+  const { blob } = await buildCourseExportZip(course, 'scorm12');
+  const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+  const html = await zip.file('index.html')!.async('string');
+
+  const courseMatch = html.match(/const COURSE = (\{[\s\S]*?\});\n/);
+  assert.ok(courseMatch, 'Exported HTML must embed serialized COURSE JSON');
+  const exportedCourse = JSON.parse(courseMatch[1]);
+  const exportedSlide = exportedCourse.slides[0];
+  assert.equal(exportedSlide._isDarkSlide, true, 'Dark slide must bake _isDarkSlide for Slide Master contrast');
+
+  const elems: Record<string, any> = {};
+  for (const e of exportedSlide.layers[0].elements) {
+    elems[e.id] = e;
+  }
+
+  // 1. Translucent brown shape uses rgba(124, 45, 18, 0.25) instead of solid opaque #7C2D12
+  const brownSvgDecoded = decodeURIComponent(elems['el-translucent-brown']._exportedShapeSvg.split(',')[1]);
+  assert.ok(
+    brownSvgDecoded.includes('rgba(124, 45, 18, 0.25)'),
+    `Expected translucent rgba fill in shape SVG, got: ${brownSvgDecoded}`
+  );
+  assert.ok(!brownSvgDecoded.includes('fill="#7C2D12"'), 'Must not bake opaque #7C2D12 when bgOpacity is 0.25');
+
+  // 2. Transparent-fill outline shape uses fill="transparent"
+  const outlineSvgDecoded = decodeURIComponent(elems['el-outline-box']._exportedShapeSvg.split(',')[1]);
+  assert.ok(outlineSvgDecoded.includes('fill="transparent"'), 'bgOpacity: 0 must export fill="transparent"');
+  assert.ok(outlineSvgDecoded.includes('stroke="#EF4444"'), 'Outline stroke color must be preserved');
+
+  // 3. Flow line exports visible stroke width & default #0284C7
+  const lineSvgDecoded = decodeURIComponent(elems['el-flow-line']._exportedShapeSvg.split(',')[1]);
+  assert.ok(lineSvgDecoded.includes('#0284C7') && !lineSvgDecoded.includes('stroke-width="0"'));
+
+  // 4. Lucide icon shape exports _exportedIconSvg and NOT rectangular _exportedShapeSvg
+  assert.ok(elems['el-lucide-icon']._exportedIconSvg, 'Icon shape must export _exportedIconSvg');
+  assert.equal(elems['el-lucide-icon']._exportedShapeSvg, undefined, 'Icon shape must NOT fall back to rectangle SVG');
+
+  // 5. Marker bakes SVG icon markup
+  assert.ok(elems['el-marker-info']._exportedMarkerIconSvg, 'Marker must bake _exportedMarkerIconSvg');
+
+  // 6. Runtime HTML separates poseWrap, motionWrap, and pressWrap; supports timeline auto-hide, %var%, jump-scene, imageCropZoom
+  assert.ok(html.includes('el-pose-wrap'), 'SCORM runtime must isolate opacity/rotation on el-pose-wrap');
+  assert.ok(html.includes('el-motion-wrap'), 'SCORM runtime must isolate WAAPI motionPath on el-motion-wrap');
+  assert.ok(html.includes('el-press-wrap'), 'SCORM runtime must isolate tactile press on el-press-wrap');
+  assert.ok(html.includes('exitsBeforeSlideEnd'), 'SCORM runtime must hide timed elements before slide end even when exit is none');
+  assert.ok(html.includes('imageCropZoom'), 'SCORM runtime must apply imageCropX/imageCropY/imageCropZoom');
+  assert.ok(html.includes("t.action === 'jump-scene'"), 'SCORM runtime must support jump-scene triggers');
+  assert.ok(html.includes("t.event === 'timeline-start'"), 'SCORM runtime must execute timeline-start triggers');
+  assert.ok(html.includes('.replace(/%([a-zA-Z0-9_]+)%/g'), 'SCORM runtime must interpolate %varName% tokens');
+});
+
+
+
 
 
 

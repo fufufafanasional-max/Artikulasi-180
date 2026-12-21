@@ -574,7 +574,8 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
   return (
     <aside
       aria-label="Panel Properti, Audio, Interaksi, dan Layer"
-      className="w-[268px] xl:w-[280px] glass-panel rounded-xl flex flex-col shrink-0 min-h-0 overflow-hidden"
+      data-testid="right-inspector-panel"
+      className="w-[252px] lg:w-[268px] xl:w-[280px] glass-panel rounded-xl flex flex-col shrink-0 min-h-0 overflow-hidden"
     >
       {/* Crisp Compact 4-Tab Navigation Header (Zero Clipping) */}
       <div className="px-2.5 pt-2.5 pb-2 border-b border-slate-200/60 bg-white/45 shrink-0">

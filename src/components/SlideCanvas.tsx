@@ -120,6 +120,7 @@ import {
   buildElementTransformCss,
   computeCtrlClickSelection,
   computeFitInsideStage,
+  computeHandleHitScale,
   computeMarqueeIntersectingIds,
   computeMultiAlign,
   computeMultiDistribute,
@@ -131,13 +132,16 @@ import {
   computeSmartResizeSnap,
   EqualGapGuide,
   isElementOutsideStage,
+  isValidMarqueeDrag,
   LayerArrangeAction,
   MatchSizeMode,
   MultiResizeItemOrigin,
   ResizeHandleDir,
   resolveElementShadowCss,
   resolveFontFamilyCss,
+  resolveSlideMasterLogoRect,
   SameSizeGuide,
+  shouldActivateDrag,
   SmartGuideLine,
   StageAlignAction,
 } from '../utils/canvasTransform';
@@ -190,7 +194,7 @@ interface CanvasVideoElementProps {
   onSelectElement: (elementId: string) => void;
 }
 
-const CanvasVideoElement: React.FC<CanvasVideoElementProps> = ({
+const CanvasVideoElement: React.FC<CanvasVideoElementProps> = React.memo(({
   el,
   interactive,
   isPlayingTimeline,
@@ -199,15 +203,22 @@ const CanvasVideoElement: React.FC<CanvasVideoElementProps> = ({
   onSelectElement,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const embedIframeRef = useRef<HTMLIFrameElement | null>(null);
   const uploadRef = useRef<HTMLInputElement | null>(null);
   const [isPlayingLocal, setIsPlayingLocal] = useState(false);
+  const [embedPlaying, setEmbedPlaying] = useState(false);
+  const [embedReloadNonce, setEmbedReloadNonce] = useState(0);
   const [isMutedLocal, setIsMutedLocal] = useState(Boolean(el.videoMuted));
   const [currentTimeSec, setCurrentTimeSec] = useState(0);
   const [durationSec, setDurationSec] = useState(0);
   const [videoError, setVideoError] = useState<string | null>(null);
 
   const safeSrc = sanitizeSafeVideoSrc(el.src);
-  const parsedVideo = parseVideoSource(safeSrc, { autoplay: false });
+  const parsedVideo = parseVideoSource(safeSrc, {
+    autoplay: embedPlaying,
+    muted: isMutedLocal,
+    loop: Boolean(el.videoLoop),
+  });
   const embedUrl = parsedVideo.embedUrl;
 
   useEffect(() => {
@@ -220,6 +231,8 @@ const CanvasVideoElement: React.FC<CanvasVideoElementProps> = ({
   useEffect(() => {
     setVideoError(null);
     setIsPlayingLocal(false);
+    setEmbedPlaying(false);
+    setEmbedReloadNonce(0);
     setCurrentTimeSec(0);
     setDurationSec(0);
   }, [safeSrc]);
@@ -343,9 +356,61 @@ const CanvasVideoElement: React.FC<CanvasVideoElementProps> = ({
     return `${m}:${String(s).padStart(2, '0')}`;
   };
 
+  const handleToggleEmbedPlay = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const next = !embedPlaying;
+    setEmbedPlaying(next);
+    if (parsedVideo.provider === 'vimeo') {
+      try {
+        embedIframeRef.current?.contentWindow?.postMessage(
+          JSON.stringify({ method: next ? 'play' : 'pause' }),
+          '*'
+        );
+      } catch {
+        // fallback reload
+      }
+    } else if (parsedVideo.provider === 'google-drive') {
+      setEmbedReloadNonce((n) => n + 1);
+    }
+  };
+
+  const handleToggleEmbedMute = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const nextMuted = !isMutedLocal;
+    setIsMutedLocal(nextMuted);
+    if (parsedVideo.provider === 'vimeo') {
+      try {
+        embedIframeRef.current?.contentWindow?.postMessage(
+          JSON.stringify({ method: 'setVolume', value: nextMuted ? 0 : 1 }),
+          '*'
+        );
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const isEmbedVideo = Boolean(
+    (parsedVideo.provider === 'youtube' && parsedVideo.videoId) ||
+      (parsedVideo.provider === 'tiktok' && parsedVideo.videoId) ||
+      embedUrl
+  );
+
+  const embedProviderLabel =
+    parsedVideo.provider === 'youtube'
+      ? 'YouTube'
+      : parsedVideo.provider === 'tiktok'
+      ? 'TikTok'
+      : parsedVideo.provider === 'google-drive'
+      ? 'Google Drive'
+      : parsedVideo.provider === 'vimeo'
+      ? 'Vimeo'
+      : 'Embed';
+
   return (
     <div
       data-testid={`canvas-video-${el.id}`}
+      data-embed-playing={isEmbedVideo ? String(embedPlaying) : undefined}
       className="w-full h-full bg-slate-950 border border-slate-700 overflow-hidden relative flex flex-col items-center justify-center text-slate-200 group/vid"
       style={{ borderRadius: el.borderRadius ?? 10 }}
     >
@@ -365,6 +430,11 @@ const CanvasVideoElement: React.FC<CanvasVideoElementProps> = ({
             title={el.name}
             borderRadius={el.borderRadius ?? 10}
             interactive={false}
+            canvasMode={interactive}
+            isPlaying={embedPlaying}
+            onPlayingChange={setEmbedPlaying}
+            muted={isMutedLocal}
+            loop={Boolean(el.videoLoop)}
             cropTop={el.videoCropTop}
             cropRight={el.videoCropRight}
             cropBottom={el.videoCropBottom}
@@ -378,34 +448,19 @@ const CanvasVideoElement: React.FC<CanvasVideoElementProps> = ({
             title={el.name}
             borderRadius={el.borderRadius ?? 10}
             interactive={false}
+            canvasMode={interactive}
+            isPlaying={embedPlaying}
+            onPlayingChange={setEmbedPlaying}
+            muted={isMutedLocal}
+            loop={Boolean(el.videoLoop)}
             cropTop={el.videoCropTop}
             cropRight={el.videoCropRight}
             cropBottom={el.videoCropBottom}
             cropLeft={el.videoCropLeft}
           />
         </div>
-      ) : parsedVideo.provider === 'google-drive' && embedUrl ? (
-        <div className="w-full h-full relative bg-gradient-to-br from-slate-900 via-slate-800 to-emerald-950 flex flex-col items-center justify-center p-4 text-center select-none pointer-events-none">
-          <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center mb-2 shadow-lg">
-            <Play className="w-6 h-6 text-emerald-300 fill-emerald-300 ml-0.5" />
-          </div>
-          <span className="text-[12px] font-bold text-white truncate max-w-[90%]">{el.name}</span>
-          <span className="mt-1 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-[10px] font-semibold text-emerald-200">
-            Google Drive · Autoplay di Preview & LMS
-          </span>
-          {hasVideoCrop({
-            top: el.videoCropTop,
-            right: el.videoCropRight,
-            bottom: el.videoCropBottom,
-            left: el.videoCropLeft,
-          }) && (
-            <span className="mt-1.5 px-2 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/40 text-[9.5px] font-mono text-cyan-200">
-              Crop aktif: T{el.videoCropTop ?? 0}% R{el.videoCropRight ?? 0}% B{el.videoCropBottom ?? 0}% L{el.videoCropLeft ?? 0}%
-            </span>
-          )}
-        </div>
       ) : embedUrl ? (
-        <div className="w-full h-full relative overflow-hidden pointer-events-none select-none">
+        <div className="w-full h-full relative overflow-hidden pointer-events-none select-none bg-slate-950">
           <div
             style={computeVideoCropInnerStyle({
               top: el.videoCropTop,
@@ -415,6 +470,8 @@ const CanvasVideoElement: React.FC<CanvasVideoElementProps> = ({
             })}
           >
             <iframe
+              key={`${parsedVideo.provider}-${embedReloadNonce}`}
+              ref={embedIframeRef}
               src={embedUrl}
               title={el.name}
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
@@ -565,6 +622,85 @@ const CanvasVideoElement: React.FC<CanvasVideoElementProps> = ({
         </div>
       )}
 
+      {/* On-Canvas Play / Pause & Mute Controls for Embedded Videos (YouTube, TikTok, Vimeo, Drive) */}
+      {interactive && isEmbedVideo && (
+        <>
+          {!embedPlaying && (
+            <button
+              type="button"
+              data-testid={`canvas-embed-play-center-${el.id}`}
+              aria-label={`Putar video embed ${el.name}`}
+              title="Putar video langsung di kanvas"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                e.preventDefault();
+              }}
+              onClick={handleToggleEmbedPlay}
+              className="absolute inset-0 m-auto w-12 h-12 rounded-full bg-[#0284C7]/90 hover:bg-[#0369A1] text-white shadow-xl border-2 border-white/85 flex items-center justify-center transition-transform hover:scale-105 z-20 cursor-pointer"
+            >
+              <Play className="w-5 h-5 ml-0.5 fill-current" />
+            </button>
+          )}
+          <div
+            data-testid={`canvas-embed-controls-${el.id}`}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+            }}
+            onClick={(e) => e.stopPropagation()}
+            className="absolute inset-x-0 bottom-0 z-20 px-2.5 py-1.5 bg-gradient-to-t from-slate-950/92 via-slate-950/75 to-transparent flex items-center justify-between gap-2 text-white"
+          >
+            <div className="flex items-center gap-1.5 min-w-0">
+              <button
+                type="button"
+                data-testid={`canvas-embed-toggle-play-${el.id}`}
+                aria-label={
+                  embedPlaying ? `Jeda video embed ${el.name}` : `Putar video embed ${el.name}`
+                }
+                onClick={handleToggleEmbedPlay}
+                className={`h-6 px-2.5 rounded-full text-[10.5px] font-semibold flex items-center gap-1 shrink-0 transition-colors cursor-pointer ${
+                  embedPlaying
+                    ? 'bg-rose-600/90 hover:bg-rose-500 text-white'
+                    : 'bg-[#0284C7] hover:bg-[#0EA5E9] text-white'
+                }`}
+              >
+                {embedPlaying ? (
+                  <>
+                    <Pause className="w-3 h-3 fill-current" />
+                    <span>Jeda</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-3 h-3 fill-current" />
+                    <span>Putar</span>
+                  </>
+                )}
+              </button>
+              <span className="text-[10px] font-medium text-slate-200/90 truncate">
+                {embedProviderLabel}
+                {embedPlaying ? ' · Memutar' : ''}
+              </span>
+            </div>
+            <button
+              type="button"
+              data-testid={`canvas-embed-toggle-mute-${el.id}`}
+              aria-label={
+                isMutedLocal ? `Aktifkan suara video ${el.name}` : `Bisukan video ${el.name}`
+              }
+              title={isMutedLocal ? 'Aktifkan suara' : 'Bisukan suara'}
+              onClick={handleToggleEmbedMute}
+              className="w-6 h-6 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+            >
+              {isMutedLocal ? (
+                <VolumeX className="w-3 h-3 text-amber-300" />
+              ) : (
+                <Volume2 className="w-3 h-3" />
+              )}
+            </button>
+          </div>
+        </>
+      )}
+
       <div className="absolute top-2 left-2 px-2 py-0.5 rounded bg-slate-950/75 text-[10px] font-mono text-sky-300 flex items-center gap-1 pointer-events-none z-10">
         <Film className="w-3 h-3" />
         <span>
@@ -574,7 +710,7 @@ const CanvasVideoElement: React.FC<CanvasVideoElementProps> = ({
       </div>
     </div>
   );
-};
+});
 
 interface CanvasAudioElementProps {
   el: CanvasElement;
@@ -1027,7 +1163,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
       if (!box) return;
       const w = box.currX - box.startX;
       const h = box.currY - box.startY;
-      if (Math.abs(w) >= 6 || Math.abs(h) >= 6) {
+      if (isValidMarqueeDrag(box.startX, box.startY, box.currX, box.currY, 14)) {
         const ctx = dragCtxRef.current;
         const hit = computeMarqueeIntersectingIds(ctx.elements, {
           x: box.startX,
@@ -1415,6 +1551,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
   useEffect(() => {
     if (!dragState) return;
     let released = false;
+    let dragActivated = dragState.mode !== 'move';
     let pendingGuides: SmartGuideLine[] = [];
     let pendingSameSize: SameSizeGuide[] = [];
     let pendingEqualGap: EqualGapGuide[] = [];
@@ -1505,6 +1642,12 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
       const dy = (e.clientY - dragState.startClientY) / ctx.scale;
 
       if (dragState.mode === 'move') {
+        if (!dragActivated) {
+          if (!shouldActivateDrag(dragState.startClientX, dragState.startClientY, e.clientX, e.clientY, 3)) {
+            return;
+          }
+          dragActivated = true;
+        }
         const rawX = Math.round(dragState.origX + dx);
         const rawY = Math.round(dragState.origY + dy);
 
@@ -1524,7 +1667,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
               height: dragState.origH,
             },
             ctx.elements,
-            6,
+            5,
             groupIds
           );
           pendingGuides = smart.guides;
@@ -1585,7 +1728,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             origBox,
             ctx.elements,
             lockRatio,
-            6,
+            4,
             new Set([dragState.id]),
             32,
             28
@@ -1863,6 +2006,9 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
           // Allow Space+Drag or middle-mouse button to pan the zoomed canvas smoothly even over elements
           if (e.button === 1) return;
           e.stopPropagation();
+          if (!isEditing) {
+            e.preventDefault();
+          }
           setContextMenu(null);
           if (isFormatPainterActive && onApplyCopiedStyle) {
             onApplyCopiedStyle(el.id);
@@ -2089,7 +2235,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
           }
           setEditingTextId(el.id);
         }}
-        className={`absolute select-none ${animClass} ${
+        className={`absolute select-none touch-none ${animClass} ${
           interactive && (isFormatPainterActive || isAnimationPainterActive)
             ? 'cursor-crosshair'
             : interactive && !el.locked
@@ -2108,7 +2254,6 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             top: el.y + motionOffset.y,
             width: el.width,
             height: el.height,
-            opacity: el.opacity ?? 1,
             '--anim-dur': `${hasDelayFallback && !hoverEntrance ? 150 : el.animation.durationMs}ms`,
             '--anim-delay':
               isPlayingTimeline || isManualExitPreview || isHoverPreview
@@ -2121,9 +2266,13 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
         }
       >
         <div
-          className={`w-full h-full ${emphasisClass}`}
-          style={{ transform: buildElementTransformCss(el) }}
+          className="w-full h-full"
+          style={{
+            opacity: el.opacity ?? 1,
+            transform: buildElementTransformCss(el),
+          }}
         >
+        <div className={`w-full h-full ${emphasisClass}`}>
           {el.type === 'image' ? (
             <div className="relative w-full h-full">
               {safeImgSrc ? (
@@ -3275,6 +3424,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             );
           })()}
         </div>
+        </div>
 
         {/* Selection handles now render in the non-clipped Pasteboard Selection Overlay above the stage */}
 
@@ -3750,10 +3900,11 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
               {onToggleRightPanel && (
                 <button
                   type="button"
+                  data-testid="toggle-right-panel-btn"
                   onClick={onToggleRightPanel}
                   title={showRightPanel ? 'Sembunyikan Panel Properti Kanan' : 'Tampilkan Panel Properti Kanan'}
                   aria-label={showRightPanel ? 'Sembunyikan Panel Properti Kanan' : 'Tampilkan Panel Properti Kanan'}
-                  className={`hidden xl:flex items-center justify-center p-1 rounded transition-colors ${
+                  className={`flex items-center justify-center p-1 rounded transition-colors ${
                     showRightPanel
                       ? 'bg-sky-100 text-[#0078B8]'
                       : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'
@@ -4041,7 +4192,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                 })()}
 
                 {/* Slide Master Overlay (Logo, Footer, Slide Number, Accent Bar) */}
-                {slideMaster?.enabled && !(slideMaster.hideOnFirstSlide && slideIndex === 0) && (() => {
+                {slideMaster?.enabled && !slide.excludeFromMaster && !(slideMaster.hideOnFirstSlide && slideIndex === 0) && (() => {
                   const bgRgb = parseCssColorToRgb(
                     slide.backgroundGradient || slide.backgroundColor
                   );
@@ -4094,14 +4245,29 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                           {slideMaster.brandName}
                         </div>
                       )}
-                      {safeLogo && (
-                        <img
-                          src={safeLogo}
-                          alt=""
-                          style={{ height: Math.max(20, Math.min(64, slideMaster.logoHeight || 32)) }}
-                          className={`absolute ${logoPosClass} max-w-[180px] object-contain opacity-95`}
-                        />
-                      )}
+                      {safeLogo && (() => {
+                        const logoRect = resolveSlideMasterLogoRect(slideMaster);
+                        return logoRect.isCustom ? (
+                          <img
+                            src={safeLogo}
+                            alt=""
+                            style={{
+                              left: logoRect.x,
+                              top: logoRect.y,
+                              width: logoRect.width,
+                              height: logoRect.height,
+                            }}
+                            className="absolute object-contain opacity-95"
+                          />
+                        ) : (
+                          <img
+                            src={safeLogo}
+                            alt=""
+                            style={{ height: Math.max(20, Math.min(180, slideMaster.logoHeight || 32)) }}
+                            className={`absolute ${logoPosClass} max-w-[220px] object-contain opacity-95`}
+                          />
+                        );
+                      })()}
                       {(slideMaster.footerText || slideMaster.showSlideNumber) && (
                         <div
                           style={{
@@ -4163,8 +4329,13 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
 
                 {/* Marquee Rubber-Band Selection Box */}
                 {marqueeBox &&
-                  (Math.abs(marqueeBox.currX - marqueeBox.startX) >= 4 ||
-                    Math.abs(marqueeBox.currY - marqueeBox.startY) >= 4) && (
+                  isValidMarqueeDrag(
+                    marqueeBox.startX,
+                    marqueeBox.startY,
+                    marqueeBox.currX,
+                    marqueeBox.currY,
+                    10
+                  ) && (
                     <div
                       aria-hidden="true"
                       data-testid="marquee-selection-box"
@@ -5022,8 +5193,10 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                       : 0;
                   const nearTopEdge = sel.y < 42;
                   const nearBottomEdge = sel.y + sel.height > STAGE_H - 120;
+                  const handleHitScale = computeHandleHitScale(scale);
                   const startResize = (dir: ResizeHandleDir) => (e: React.PointerEvent) => {
                     e.stopPropagation();
+                    e.preventDefault();
                     setDragState({
                       id: sel.id,
                       mode: `resize-${dir}`,
@@ -5038,6 +5211,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                   };
                   const startCropDrag = (dir: ResizeHandleDir) => (e: React.PointerEvent) => {
                     e.stopPropagation();
+                    e.preventDefault();
                     setDragState({
                       id: sel.id,
                       mode: `crop-${dir}`,
@@ -5052,6 +5226,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                   };
                   const startVideoCropDrag = (edge: VideoCropHandleDir) => (e: React.PointerEvent) => {
                     e.stopPropagation();
+                    e.preventDefault();
                     setDragState({
                       id: sel.id,
                       mode: `video-crop-${edge}`,
@@ -5069,7 +5244,8 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                       }),
                     });
                   };
-                  const handleStyle = 'pointer-events-auto absolute bg-white border-2 border-[#0284C7] shadow-xs hover:bg-sky-100 transition-colors';
+                  const handleStyle = 'pointer-events-auto touch-none absolute flex items-center justify-center z-[60] group/hdl';
+                  const handleDotStyle = 'bg-white border-2 border-[#0284C7] shadow-sm group-hover/hdl:bg-sky-100 group-hover/hdl:scale-110 transition-transform';
                   const safeGhostSrc = isCroppingThis ? sanitizeSafeImageSrc(sel.src) : '';
                   const ghostBox = isCroppingThis ? getUncroppedGhostFrame(sel) : null;
 
@@ -5812,57 +5988,81 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                           renderPowerPointCropHandles('crop', startCropDrag)
                         ) : !isCroppingThisVideo ? (
                           <>
-                            {/* 4 Corner Handles (NW, NE, SW, SE) */}
+                            {/* 4 Corner Handles (NW, NE, SW, SE) — generous zoom-compensated hit zones */}
                             <div
                               data-testid={`resize-nw-${sel.id}`}
                               onPointerDown={startResize('nw')}
                               title="Tarik sudut kiri-atas untuk ubah ukuran (Shift = kunci rasio)"
-                              className={`${handleStyle} -left-2 -top-2 w-4 h-4 rounded-xs cursor-nwse-resize`}
-                            />
+                              style={{ transform: `translate(-50%, -50%) scale(${handleHitScale})` }}
+                              className={`${handleStyle} left-0 top-0 w-7 h-7 cursor-nwse-resize`}
+                            >
+                              <span className={`${handleDotStyle} w-3.5 h-3.5 rounded-[3px]`} />
+                            </div>
                             <div
                               data-testid={`resize-ne-${sel.id}`}
                               onPointerDown={startResize('ne')}
                               title="Tarik sudut kanan-atas untuk ubah ukuran (Shift = kunci rasio)"
-                              className={`${handleStyle} -right-2 -top-2 w-4 h-4 rounded-xs cursor-nesw-resize`}
-                            />
+                              style={{ transform: `translate(50%, -50%) scale(${handleHitScale})` }}
+                              className={`${handleStyle} right-0 top-0 w-7 h-7 cursor-nesw-resize`}
+                            >
+                              <span className={`${handleDotStyle} w-3.5 h-3.5 rounded-[3px]`} />
+                            </div>
                             <div
                               data-testid={`resize-sw-${sel.id}`}
                               onPointerDown={startResize('sw')}
                               title="Tarik sudut kiri-bawah untuk ubah ukuran (Shift = kunci rasio)"
-                              className={`${handleStyle} -left-2 -bottom-2 w-4 h-4 rounded-xs cursor-nesw-resize`}
-                            />
+                              style={{ transform: `translate(-50%, 50%) scale(${handleHitScale})` }}
+                              className={`${handleStyle} left-0 bottom-0 w-7 h-7 cursor-nesw-resize`}
+                            >
+                              <span className={`${handleDotStyle} w-3.5 h-3.5 rounded-[3px]`} />
+                            </div>
                             <div
                               data-testid={`resize-se-${sel.id}`}
                               onPointerDown={startResize('se')}
                               title="Tarik sudut kanan-bawah untuk ubah ukuran (Shift = kunci rasio)"
-                              className={`${handleStyle} -right-2 -bottom-2 w-4 h-4 rounded-xs cursor-nwse-resize`}
-                            />
+                              style={{ transform: `translate(50%, 50%) scale(${handleHitScale})` }}
+                              className={`${handleStyle} right-0 bottom-0 w-7 h-7 cursor-nwse-resize`}
+                            >
+                              <span className={`${handleDotStyle} w-3.5 h-3.5 rounded-[3px]`} />
+                            </div>
 
-                            {/* 4 Edge Handles (N, S, W, E) */}
+                            {/* 4 Edge Handles (N, S, W, E) — enlarged invisible grab area so edges never miss */}
                             <div
                               data-testid={`resize-n-${sel.id}`}
                               onPointerDown={startResize('n')}
                               title="Tarik sisi atas untuk ubah tinggi"
-                              className={`${handleStyle} left-1/2 -translate-x-1/2 -top-1.5 w-5 h-2.5 rounded-full cursor-ns-resize`}
-                            />
+                              style={{ transform: `translate(-50%, -50%) scale(${handleHitScale})` }}
+                              className={`${handleStyle} left-1/2 top-0 w-10 h-5 cursor-ns-resize`}
+                            >
+                              <span className={`${handleDotStyle} w-5 h-2.5 rounded-full`} />
+                            </div>
                             <div
                               data-testid={`resize-s-${sel.id}`}
                               onPointerDown={startResize('s')}
                               title="Tarik sisi bawah untuk ubah tinggi"
-                              className={`${handleStyle} left-1/2 -translate-x-1/2 -bottom-1.5 w-5 h-2.5 rounded-full cursor-ns-resize`}
-                            />
+                              style={{ transform: `translate(-50%, 50%) scale(${handleHitScale})` }}
+                              className={`${handleStyle} left-1/2 bottom-0 w-10 h-5 cursor-ns-resize`}
+                            >
+                              <span className={`${handleDotStyle} w-5 h-2.5 rounded-full`} />
+                            </div>
                             <div
                               data-testid={`resize-w-${sel.id}`}
                               onPointerDown={startResize('w')}
                               title="Tarik sisi kiri untuk ubah lebar"
-                              className={`${handleStyle} -left-1.5 top-1/2 -translate-y-1/2 w-2.5 h-5 rounded-full cursor-ew-resize`}
-                            />
+                              style={{ transform: `translate(-50%, -50%) scale(${handleHitScale})` }}
+                              className={`${handleStyle} left-0 top-1/2 w-5 h-10 cursor-ew-resize`}
+                            >
+                              <span className={`${handleDotStyle} w-2.5 h-5 rounded-full`} />
+                            </div>
                             <div
                               data-testid={`resize-e-${sel.id}`}
                               onPointerDown={startResize('e')}
                               title="Tarik sisi kanan untuk ubah lebar"
-                              className={`${handleStyle} -right-1.5 top-1/2 -translate-y-1/2 w-2.5 h-5 rounded-full cursor-ew-resize`}
-                            />
+                              style={{ transform: `translate(50%, -50%) scale(${handleHitScale})` }}
+                              className={`${handleStyle} right-0 top-1/2 w-5 h-10 cursor-ew-resize`}
+                            >
+                              <span className={`${handleDotStyle} w-2.5 h-5 rounded-full`} />
+                            </div>
                           </>
                         ) : null}
                       </div>
@@ -5964,8 +6164,10 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                     renderedActiveElements,
                     selectedElementIds
                   );
+                  const mHandleHitScale = computeHandleHitScale(scale);
                   const startMultiResize = (dir: ResizeHandleDir) => (e: React.PointerEvent) => {
                     e.stopPropagation();
+                    e.preventDefault();
                     setDragState({
                       id: selectedItems[0].id,
                       mode: `multi-resize-${dir}`,
@@ -5986,7 +6188,9 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                     });
                   };
                   const mHandleStyle =
-                    'pointer-events-auto absolute bg-white border-2 border-[#0284C7] shadow-xs hover:bg-sky-100 transition-colors';
+                    'pointer-events-auto touch-none absolute flex items-center justify-center z-[60] group/mhdl';
+                  const mHandleDotStyle =
+                    'bg-white border-2 border-[#0284C7] shadow-sm group-hover/mhdl:bg-sky-100 group-hover/mhdl:scale-110 transition-transform';
                   return (
                     <div
                       data-testid="multi-select-resize-overlay"
@@ -6168,52 +6372,76 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                           data-testid="multi-resize-nw"
                           onPointerDown={startMultiResize('nw')}
                           title="Tarik sudut untuk ubah ukuran semua objek serentak & proporsional (tahan Shift untuk skala bebas)"
-                          className={`${mHandleStyle} -left-2 -top-2 w-4 h-4 rounded-xs cursor-nwse-resize`}
-                        />
+                          style={{ transform: `translate(-50%, -50%) scale(${mHandleHitScale})` }}
+                          className={`${mHandleStyle} left-0 top-0 w-7 h-7 cursor-nwse-resize`}
+                        >
+                          <span className={`${mHandleDotStyle} w-3.5 h-3.5 rounded-[3px]`} />
+                        </div>
                         <div
                           data-testid="multi-resize-ne"
                           onPointerDown={startMultiResize('ne')}
                           title="Tarik sudut untuk ubah ukuran semua objek serentak & proporsional (tahan Shift untuk skala bebas)"
-                          className={`${mHandleStyle} -right-2 -top-2 w-4 h-4 rounded-xs cursor-nesw-resize`}
-                        />
+                          style={{ transform: `translate(50%, -50%) scale(${mHandleHitScale})` }}
+                          className={`${mHandleStyle} right-0 top-0 w-7 h-7 cursor-nesw-resize`}
+                        >
+                          <span className={`${mHandleDotStyle} w-3.5 h-3.5 rounded-[3px]`} />
+                        </div>
                         <div
                           data-testid="multi-resize-sw"
                           onPointerDown={startMultiResize('sw')}
                           title="Tarik sudut untuk ubah ukuran semua objek serentak & proporsional (tahan Shift untuk skala bebas)"
-                          className={`${mHandleStyle} -left-2 -bottom-2 w-4 h-4 rounded-xs cursor-nesw-resize`}
-                        />
+                          style={{ transform: `translate(-50%, 50%) scale(${mHandleHitScale})` }}
+                          className={`${mHandleStyle} left-0 bottom-0 w-7 h-7 cursor-nesw-resize`}
+                        >
+                          <span className={`${mHandleDotStyle} w-3.5 h-3.5 rounded-[3px]`} />
+                        </div>
                         <div
                           data-testid="multi-resize-se"
                           onPointerDown={startMultiResize('se')}
                           title="Tarik sudut untuk ubah ukuran semua objek serentak & proporsional (tahan Shift untuk skala bebas)"
-                          className={`${mHandleStyle} -right-2 -bottom-2 w-4 h-4 rounded-xs cursor-nwse-resize`}
-                        />
+                          style={{ transform: `translate(50%, 50%) scale(${mHandleHitScale})` }}
+                          className={`${mHandleStyle} right-0 bottom-0 w-7 h-7 cursor-nwse-resize`}
+                        >
+                          <span className={`${mHandleDotStyle} w-3.5 h-3.5 rounded-[3px]`} />
+                        </div>
 
                         {/* 4 Edge Handles */}
                         <div
                           data-testid="multi-resize-n"
                           onPointerDown={startMultiResize('n')}
                           title="Tarik sisi atas untuk ubah tinggi semua objek serentak"
-                          className={`${mHandleStyle} left-1/2 -translate-x-1/2 -top-1.5 w-5 h-2.5 rounded-full cursor-ns-resize`}
-                        />
+                          style={{ transform: `translate(-50%, -50%) scale(${mHandleHitScale})` }}
+                          className={`${mHandleStyle} left-1/2 top-0 w-10 h-5 cursor-ns-resize`}
+                        >
+                          <span className={`${mHandleDotStyle} w-5 h-2.5 rounded-full`} />
+                        </div>
                         <div
                           data-testid="multi-resize-s"
                           onPointerDown={startMultiResize('s')}
                           title="Tarik sisi bawah untuk ubah tinggi semua objek serentak"
-                          className={`${mHandleStyle} left-1/2 -translate-x-1/2 -bottom-1.5 w-5 h-2.5 rounded-full cursor-ns-resize`}
-                        />
+                          style={{ transform: `translate(-50%, 50%) scale(${mHandleHitScale})` }}
+                          className={`${mHandleStyle} left-1/2 bottom-0 w-10 h-5 cursor-ns-resize`}
+                        >
+                          <span className={`${mHandleDotStyle} w-5 h-2.5 rounded-full`} />
+                        </div>
                         <div
                           data-testid="multi-resize-w"
                           onPointerDown={startMultiResize('w')}
                           title="Tarik sisi kiri untuk ubah lebar semua objek serentak"
-                          className={`${mHandleStyle} -left-1.5 top-1/2 -translate-y-1/2 w-2.5 h-5 rounded-full cursor-ew-resize`}
-                        />
+                          style={{ transform: `translate(-50%, -50%) scale(${mHandleHitScale})` }}
+                          className={`${mHandleStyle} left-0 top-1/2 w-5 h-10 cursor-ew-resize`}
+                        >
+                          <span className={`${mHandleDotStyle} w-2.5 h-5 rounded-full`} />
+                        </div>
                         <div
                           data-testid="multi-resize-e"
                           onPointerDown={startMultiResize('e')}
                           title="Tarik sisi kanan untuk ubah lebar semua objek serentak"
-                          className={`${mHandleStyle} -right-1.5 top-1/2 -translate-y-1/2 w-2.5 h-5 rounded-full cursor-ew-resize`}
-                        />
+                          style={{ transform: `translate(50%, -50%) scale(${mHandleHitScale})` }}
+                          className={`${mHandleStyle} right-0 top-1/2 w-5 h-10 cursor-ew-resize`}
+                        >
+                          <span className={`${mHandleDotStyle} w-2.5 h-5 rounded-full`} />
+                        </div>
                       </div>
                     </div>
                   );
@@ -6224,6 +6452,29 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Full-Viewport Transparent Drag-Capture Shield: keeps 60fps pointer tracking & stops iframes/other elements from hijacking drag/resize */}
+      {dragState && (
+        <div
+          data-testid="canvas-drag-shield"
+          aria-hidden="true"
+          className={`fixed inset-0 z-[9999] select-none touch-none ${
+            dragState.mode === 'move' || dragState.mode === 'marker-popup'
+              ? 'cursor-move'
+              : dragState.mode === 'rotate'
+              ? 'cursor-grabbing'
+              : dragState.mode.endsWith('-nw') || dragState.mode.endsWith('-se')
+              ? 'cursor-nwse-resize'
+              : dragState.mode.endsWith('-ne') || dragState.mode.endsWith('-sw')
+              ? 'cursor-nesw-resize'
+              : dragState.mode.endsWith('-n') || dragState.mode.endsWith('-s')
+              ? 'cursor-ns-resize'
+              : dragState.mode.endsWith('-e') || dragState.mode.endsWith('-w')
+              ? 'cursor-ew-resize'
+              : 'cursor-grabbing'
+          }`}
+        />
+      )}
 
       {/* Right-Click Canvas Object Context Menu — Frosted Glass */}
       {contextMenu && contextEl && (

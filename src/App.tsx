@@ -152,6 +152,7 @@ import { UnsavedConfirmModal } from './components/UnsavedConfirmModal';
 import { IconLibraryModal } from './components/IconLibraryModal';
 import { ProjectDashboardModal } from './components/ProjectDashboardModal';
 import { ReviewModeModal } from './components/ReviewModeModal';
+import { SaveAsModal } from './components/SaveAsModal';
 import { decodeSvgDataUrl } from './utils/svgIconEditor';
 import {
   compressImageDataUrl,
@@ -289,7 +290,13 @@ export default function App() {
     label: string;
     run: () => void;
   } | null>(null);
+  const [saveAsDialogState, setSaveAsDialogState] = useState<{
+    open: boolean;
+    iframeRestricted: boolean;
+    estimatedBytes?: number;
+  }>({ open: false, iframeRestricted: false });
   const activeFileHandleRef = useRef<LocalFileHandle | null>(null);
+  const pictureFileInputRef = useRef<HTMLInputElement | null>(null);
   const hasHydratedDbRef = useRef(false);
   const userEditedBeforeHydrationRef = useRef(false);
   const lastAutoSnapshotTimeRef = useRef<number>(Date.now());
@@ -665,6 +672,10 @@ export default function App() {
   );
 
   const handleAddElement = (type: ElementType) => {
+    if (type === 'image') {
+      pictureFileInputRef.current?.click();
+      return;
+    }
     const id = `el-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
     const defaults: Record<ElementType, Partial<CanvasElement>> = {
       heading: {
@@ -3205,20 +3216,71 @@ export default function App() {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
+  const getNativeSaveFilePicker = () => {
+    const fn = (
+      window as unknown as {
+        showSaveFilePicker?: (opts: {
+          suggestedName: string;
+          startIn?: string;
+          types: { description: string; accept: Record<string, string[]> }[];
+        }) => Promise<LocalFileHandle>;
+      }
+    ).showSaveFilePicker;
+    return typeof fn === 'function' ? fn : null;
+  };
+
+  const tryNativeSaveWithPicker = useCallback(
+    async (suggestedName: string): Promise<'saved' | 'aborted' | 'restricted' | 'unsupported'> => {
+      const pickerFn = getNativeSaveFilePicker();
+      if (!pickerFn) return 'unsupported';
+
+      let handle: LocalFileHandle;
+      try {
+        // Call showSaveFilePicker IMMEDIATELY inside the user click gesture (before async zip compression!)
+        handle = await pickerFn({
+          suggestedName,
+          startIn: 'documents',
+          types: [
+            {
+              description: 'Artikulasi 360 Project (.story)',
+              accept: { 'application/zip': ['.story'] },
+            },
+          ],
+        });
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return 'aborted';
+        }
+        return 'restricted';
+      }
+
+      const { blob, compressedBytes, mediaCount } = await buildProjectArchiveBlob(course);
+      const writable = await handle.createWritable();
+      await writable.write(blob);
+      await writable.close();
+      activeFileHandleRef.current = handle;
+      setActiveLinkedFilename(handle.name || suggestedName);
+      setHasUnsavedChanges(false);
+      notify(
+        `Proyek "${handle.name || suggestedName}" tersimpan (${formatBytes(compressedBytes)}${mediaCount > 0 ? `, ${mediaCount} media terkompresi` : ''}).`
+      );
+      return 'saved';
+    },
+    [course, notify]
+  );
+
   const saveProjectArchive = useCallback(
     async (forceSaveAs: boolean): Promise<boolean> => {
       const filename = buildProjectFilename(course.title);
       try {
-        const { blob, compressedBytes, uncompressedBytes, mediaCount } =
-          await buildProjectArchiveBlob(course);
-        const savedRatio =
-          uncompressedBytes > 0
-            ? Math.max(0, Math.round((1 - compressedBytes / uncompressedBytes) * 100))
-            : 0;
-
         // 1. Direct overwrite when Save (Ctrl+S) is pressed and a local file handle is already linked
         if (!forceSaveAs && activeFileHandleRef.current) {
           try {
+            const { blob, compressedBytes, uncompressedBytes } = await buildProjectArchiveBlob(course);
+            const savedRatio =
+              uncompressedBytes > 0
+                ? Math.max(0, Math.round((1 - compressedBytes / uncompressedBytes) * 100))
+                : 0;
             const writable = await activeFileHandleRef.current.createWritable();
             await writable.write(blob);
             await writable.close();
@@ -3228,52 +3290,34 @@ export default function App() {
             );
             return true;
           } catch {
-            // Handle permission expired — fall through to picker/download
+            // Handle permission expired — fall through to picker
             activeFileHandleRef.current = null;
             setActiveLinkedFilename(null);
           }
         }
 
-        // 2. Try File System Access API Save Picker when supported outside restricted iframes
-        const pickerFn = (
-          window as unknown as {
-            showSaveFilePicker?: (opts: {
-              suggestedName: string;
-              types: { description: string; accept: Record<string, string[]> }[];
-            }) => Promise<LocalFileHandle>;
-          }
-        ).showSaveFilePicker;
+        // 2. Try native OS Save As folder picker FIRST (preserves user activation before zip compression!)
+        const nativeResult = await tryNativeSaveWithPicker(filename);
+        if (nativeResult === 'saved') return true;
+        if (nativeResult === 'aborted') return false;
 
-        if (typeof pickerFn === 'function') {
-          try {
-            const handle = await pickerFn({
-              suggestedName: filename,
-              types: [
-                {
-                  description: 'Artikulasi 360 Project (.story)',
-                  accept: { 'application/zip': ['.story'] },
-                },
-              ],
-            });
-            const writable = await handle.createWritable();
-            await writable.write(blob);
-            await writable.close();
-            activeFileHandleRef.current = handle;
-            setActiveLinkedFilename(handle.name || filename);
-            setHasUnsavedChanges(false);
-            notify(
-              `Proyek "${handle.name || filename}" tersimpan (${formatBytes(compressedBytes)}${mediaCount > 0 ? `, ${mediaCount} media terkompresi` : ''}). Ctrl+S berikutnya akan menimpa file ini langsung.`
-            );
-            return true;
-          } catch (err) {
-            if (err instanceof DOMException && err.name === 'AbortError') {
-              return false;
-            }
-            // Cross-origin iframe SecurityError or unsupported picker -> fallback to download
-          }
+        // 3. When user specifically chose Save As, NEVER silently dump a download — open SaveAsModal to edit filename & folder options
+        if (forceSaveAs) {
+          const est = estimateCourseStorageBreakdown(course);
+          setSaveAsDialogState({
+            open: true,
+            iframeRestricted: nativeResult === 'restricted',
+            estimatedBytes: est.totalBytes,
+          });
+          return false;
         }
 
-        // 3. Universal browser download fallback (compressed .story archive)
+        // 4. Universal browser download fallback for regular Save (Ctrl+S)
+        const { blob, compressedBytes, uncompressedBytes } = await buildProjectArchiveBlob(course);
+        const savedRatio =
+          uncompressedBytes > 0
+            ? Math.max(0, Math.round((1 - compressedBytes / uncompressedBytes) * 100))
+            : 0;
         triggerBlobDownload(blob, filename);
         setHasUnsavedChanges(false);
         notify(
@@ -3285,7 +3329,7 @@ export default function App() {
         return false;
       }
     },
-    [course, notify]
+    [course, notify, tryNativeSaveWithPicker]
   );
 
   const handleSaveProject = useCallback(() => {
@@ -3295,6 +3339,31 @@ export default function App() {
   const handleSaveProjectAs = useCallback(() => {
     return saveProjectArchive(true);
   }, [saveProjectArchive]);
+
+  const handleInsertPictureFileChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const files = Array.from(e.target.files ?? []);
+      e.target.value = '';
+      if (files.length === 0) return;
+      files.forEach((file, idx) => {
+        if (!file.type.startsWith('image/')) return;
+        const cleanName = file.name.replace(/\.[^.]+$/, '') || 'Gambar Slide';
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === 'string') {
+            const offset = idx * 24;
+            insertImageDataUrl(
+              reader.result,
+              cleanName,
+              idx > 0 ? { x: 220 + offset, y: 90 + offset } : undefined
+            );
+          }
+        };
+        reader.readAsDataURL(file);
+      });
+    },
+    [insertImageDataUrl]
+  );
 
   const runWithUnsavedGuard = useCallback(
     (actionLabel: string, action: () => void) => {
@@ -3859,6 +3928,16 @@ export default function App() {
         aria-label="Pilih berkas proyek .story dari komputer"
         className="hidden"
         onChange={handleOpenProjectFileChange}
+      />
+      <input
+        ref={pictureFileInputRef}
+        data-testid="insert-picture-file-input"
+        type="file"
+        accept="image/*"
+        multiple
+        aria-label="Pilih gambar dari folder komputer"
+        className="hidden"
+        onChange={handleInsertPictureFileChange}
       />
       {/* Authentic Articulate Storyline 360 Ribbon & Document Tabs */}
       <RibbonHeader
@@ -4485,7 +4564,7 @@ export default function App() {
 
           {/* Right Panel: Properties, Triggers, Slide Layers */}
           {showRightPanel && (
-          <div className="hidden xl:flex min-h-0">
+          <div className="flex min-h-0 shrink-0" data-testid="right-inspector-wrapper">
             <RightInspector
               slide={activeSlide}
               allScenes={course.scenes}
@@ -5133,6 +5212,43 @@ export default function App() {
                 // ignore URL update failure
               }
             }
+          }}
+        />
+      )}
+
+      {saveAsDialogState.open && (
+        <SaveAsModal
+          defaultTitle={course.title}
+          estimatedBytes={saveAsDialogState.estimatedBytes}
+          supportsNativePicker={Boolean(getNativeSaveFilePicker())}
+          iframeRestricted={saveAsDialogState.iframeRestricted}
+          onClose={() =>
+            setSaveAsDialogState((prev) => ({ ...prev, open: false }))
+          }
+          onTryNativePicker={async (suggestedFilename) => {
+            const res = await tryNativeSaveWithPicker(suggestedFilename);
+            return res === 'saved';
+          }}
+          onDownloadWithFilename={async (filename, alsoSaveSnapshot) => {
+            const { blob, compressedBytes, uncompressedBytes } =
+              await buildProjectArchiveBlob(course);
+            const savedRatio =
+              uncompressedBytes > 0
+                ? Math.max(0, Math.round((1 - compressedBytes / uncompressedBytes) * 100))
+                : 0;
+            if (alsoSaveSnapshot) {
+              await createProjectSnapshot(course, {
+                kind: 'manual',
+                label: `Save As · ${filename}`,
+              });
+              const nextSnaps = await listProjectSnapshots();
+              setSnapshots(nextSnaps);
+            }
+            triggerBlobDownload(blob, filename);
+            setHasUnsavedChanges(false);
+            notify(
+              `Proyek "${filename}" disimpan (${formatBytes(compressedBytes)}${savedRatio > 5 ? `, hemat ${savedRatio}%` : ''}).`
+            );
           }}
         />
       )}

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ALargeSmall,
   AlertCircle,
@@ -33,6 +33,11 @@ import {
   extractSlideMasterFromPptxFile,
   ImportedPptxMasterResult,
 } from '../utils/pptxImporter';
+import {
+  clampMasterLogoRect,
+  computeMasterLogoSnapPosition,
+  resolveSlideMasterLogoRect,
+} from '../utils/canvasTransform';
 
 interface SlideMasterModalProps {
   course: Course;
@@ -74,6 +79,18 @@ export const SlideMasterModal: React.FC<SlideMasterModalProps> = ({
   const [draft, setDraft] = useState<SlideMasterConfig>(initialMaster);
   const [sectionTab, setSectionTab] = useState<'theme' | 'typography' | 'branding'>('theme');
   const [previewMode, setPreviewMode] = useState<'content' | 'cover'>('content');
+  const previewStageRef = useRef<HTMLDivElement | null>(null);
+  const [logoDragMode, setLogoDragMode] = useState<'move' | 'nw' | 'ne' | 'sw' | 'se' | null>(null);
+  const logoDragOriginRef = useRef<{
+    clientX: number;
+    clientY: number;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    stageW: number;
+    stageH: number;
+  } | null>(null);
 
   // 1-Click apply scope checkboxes
   const [applyColors, setApplyColors] = useState(true);
@@ -176,11 +193,151 @@ export const SlideMasterModal: React.FC<SlideMasterModalProps> = ({
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        updateDraft({ enabled: true, logoSrc: reader.result });
-      }
+      if (typeof reader.result !== 'string') return;
+      const src = reader.result;
+      const probe = new Image();
+      probe.onload = () => {
+        const natW = probe.naturalWidth || 160;
+        const natH = probe.naturalHeight || 56;
+        const targetH = Math.max(36, Math.min(96, draft.logoHeight || 56));
+        const targetW = Math.max(48, Math.min(280, Math.round((natW / Math.max(1, natH)) * targetH)));
+        const snap = computeMasterLogoSnapPosition(
+          draft.logoPosition || 'top-right',
+          targetW,
+          targetH
+        );
+        updateDraft({
+          enabled: true,
+          logoSrc: src,
+          logoX: snap.x,
+          logoY: snap.y,
+          logoWidth: targetW,
+          logoHeight: targetH,
+        });
+      };
+      probe.onerror = () => {
+        const snap = computeMasterLogoSnapPosition(draft.logoPosition || 'top-right', 140, 48);
+        updateDraft({
+          enabled: true,
+          logoSrc: src,
+          logoX: snap.x,
+          logoY: snap.y,
+          logoWidth: 140,
+          logoHeight: 48,
+        });
+      };
+      probe.src = src;
     };
     reader.readAsDataURL(file);
+  };
+
+  const resolvedLogoRect = useMemo(() => resolveSlideMasterLogoRect(draft), [draft]);
+
+  const startLogoTransform = (
+    e: React.PointerEvent,
+    mode: 'move' | 'nw' | 'ne' | 'sw' | 'se'
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const stageEl = previewStageRef.current;
+    if (!stageEl) return;
+    const rect = stageEl.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+
+    const current = resolveSlideMasterLogoRect(draft);
+    logoDragOriginRef.current = {
+      clientX: e.clientX,
+      clientY: e.clientY,
+      x: current.x,
+      y: current.y,
+      width: current.width,
+      height: current.height,
+      stageW: rect.width,
+      stageH: rect.height,
+    };
+    setLogoDragMode(mode);
+
+    const onMove = (ev: PointerEvent) => {
+      const origin = logoDragOriginRef.current;
+      if (!origin) return;
+      const dx = ((ev.clientX - origin.clientX) / origin.stageW) * 960;
+      const dy = ((ev.clientY - origin.clientY) / origin.stageH) * 540;
+
+      if (mode === 'move') {
+        const next = clampMasterLogoRect({
+          x: origin.x + dx,
+          y: origin.y + dy,
+          width: origin.width,
+          height: origin.height,
+        });
+        setDraft((prev) => ({
+          ...prev,
+          enabled: true,
+          logoX: next.x,
+          logoY: next.y,
+          logoWidth: next.width,
+          logoHeight: next.height,
+        }));
+        return;
+      }
+
+      const ratio = origin.width / Math.max(1, origin.height);
+      const lockAspect = !ev.shiftKey;
+      let nextX = origin.x;
+      let nextY = origin.y;
+      let nextW = origin.width;
+      let nextH = origin.height;
+
+      if (mode.includes('e')) nextW = Math.max(24, origin.width + dx);
+      if (mode.includes('s')) nextH = Math.max(16, origin.height + dy);
+      if (mode.includes('w')) {
+        nextW = Math.max(24, origin.width - dx);
+        nextX = origin.x + (origin.width - nextW);
+      }
+      if (mode.includes('n')) {
+        nextH = Math.max(16, origin.height - dy);
+        nextY = origin.y + (origin.height - nextH);
+      }
+
+      if (lockAspect) {
+        if (Math.abs(dx) >= Math.abs(dy)) {
+          const syncedH = Math.max(16, Math.round(nextW / ratio));
+          if (mode.includes('n')) nextY = origin.y + (origin.height - syncedH);
+          nextH = syncedH;
+        } else {
+          const syncedW = Math.max(24, Math.round(nextH * ratio));
+          if (mode.includes('w')) nextX = origin.x + (origin.width - syncedW);
+          nextW = syncedW;
+        }
+      }
+
+      const clamped = clampMasterLogoRect({
+        x: nextX,
+        y: nextY,
+        width: nextW,
+        height: nextH,
+      });
+      setDraft((prev) => ({
+        ...prev,
+        enabled: true,
+        logoX: clamped.x,
+        logoY: clamped.y,
+        logoWidth: clamped.width,
+        logoHeight: clamped.height,
+      }));
+    };
+
+    const onUp = () => {
+      logoDragOriginRef.current = null;
+      setLogoDragMode(null);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
 
   const handleUploadBackgroundImage = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -982,42 +1139,151 @@ export const SlideMasterModal: React.FC<SlideMasterModalProps> = ({
                       )}
                     </div>
 
-                    <div className="grid grid-cols-2 gap-3 pt-1">
+                    <div className="space-y-2.5 pt-1">
                       <div>
                         <label className="block text-[10.5px] font-semibold text-slate-600 mb-1">
-                          Posisi Logo
+                          Snap Cepat ke Sudut (atau seret bebas di pratinjau kanan)
                         </label>
-                        <select
-                          value={draft.logoPosition}
-                          onChange={(e) =>
-                            updateDraft({
-                              enabled: true,
-                              logoPosition: e.target.value as SlideMasterConfig['logoPosition'],
-                            })
-                          }
-                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
-                        >
-                          <option value="top-left">Header Kiri Atas</option>
-                          <option value="top-right">Header Kanan Atas</option>
-                          <option value="bottom-left">Footer Kiri Bawah</option>
-                          <option value="bottom-right">Footer Kanan Bawah</option>
-                        </select>
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {(
+                            [
+                              { id: 'top-left', label: 'Kiri Atas' },
+                              { id: 'top-right', label: 'Kanan Atas' },
+                              { id: 'bottom-left', label: 'Kiri Bawah' },
+                              { id: 'bottom-right', label: 'Kanan Bawah' },
+                            ] as const
+                          ).map((pos) => (
+                            <button
+                              key={pos.id}
+                              type="button"
+                              onClick={() => {
+                                const snap = computeMasterLogoSnapPosition(
+                                  pos.id,
+                                  resolvedLogoRect.width,
+                                  resolvedLogoRect.height
+                                );
+                                updateDraft({
+                                  enabled: true,
+                                  logoPosition: pos.id,
+                                  logoX: snap.x,
+                                  logoY: snap.y,
+                                  logoWidth: resolvedLogoRect.width,
+                                  logoHeight: resolvedLogoRect.height,
+                                });
+                              }}
+                              className={`px-2 py-1.5 rounded-lg border text-[10.5px] font-semibold transition-colors ${
+                                draft.logoPosition === pos.id
+                                  ? 'border-[#0078B8] bg-sky-50 text-[#0078B8]'
+                                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                              }`}
+                            >
+                              {pos.label}
+                            </button>
+                          ))}
+                        </div>
                       </div>
-                      <div>
-                        <label className="block text-[10.5px] font-semibold text-slate-600 mb-1">
-                          Tinggi Logo ({draft.logoHeight}px)
-                        </label>
-                        <input
-                          type="range"
-                          min={20}
-                          max={64}
-                          step={2}
-                          value={draft.logoHeight}
-                          onChange={(e) =>
-                            updateDraft({ enabled: true, logoHeight: Number(e.target.value) })
-                          }
-                          className="w-full accent-[#0078B8] h-2 mt-1.5 cursor-pointer"
-                        />
+
+                      <div className="grid grid-cols-4 gap-2">
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                            Posisi X
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={936}
+                            value={resolvedLogoRect.x}
+                            onChange={(e) => {
+                              const next = clampMasterLogoRect({
+                                ...resolvedLogoRect,
+                                x: Number(e.target.value) || 0,
+                              });
+                              updateDraft({
+                                enabled: true,
+                                logoX: next.x,
+                                logoY: next.y,
+                                logoWidth: next.width,
+                                logoHeight: next.height,
+                              });
+                            }}
+                            className="w-full px-2 py-1 rounded-lg border border-slate-300 text-xs font-mono bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                            Posisi Y
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={524}
+                            value={resolvedLogoRect.y}
+                            onChange={(e) => {
+                              const next = clampMasterLogoRect({
+                                ...resolvedLogoRect,
+                                y: Number(e.target.value) || 0,
+                              });
+                              updateDraft({
+                                enabled: true,
+                                logoX: next.x,
+                                logoY: next.y,
+                                logoWidth: next.width,
+                                logoHeight: next.height,
+                              });
+                            }}
+                            className="w-full px-2 py-1 rounded-lg border border-slate-300 text-xs font-mono bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                            Lebar (px)
+                          </label>
+                          <input
+                            type="number"
+                            min={24}
+                            max={768}
+                            value={resolvedLogoRect.width}
+                            onChange={(e) => {
+                              const next = clampMasterLogoRect({
+                                ...resolvedLogoRect,
+                                width: Number(e.target.value) || 24,
+                              });
+                              updateDraft({
+                                enabled: true,
+                                logoX: next.x,
+                                logoY: next.y,
+                                logoWidth: next.width,
+                                logoHeight: next.height,
+                              });
+                            }}
+                            className="w-full px-2 py-1 rounded-lg border border-slate-300 text-xs font-mono bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                            Tinggi (px)
+                          </label>
+                          <input
+                            type="number"
+                            min={16}
+                            max={378}
+                            value={resolvedLogoRect.height}
+                            onChange={(e) => {
+                              const next = clampMasterLogoRect({
+                                ...resolvedLogoRect,
+                                height: Number(e.target.value) || 16,
+                              });
+                              updateDraft({
+                                enabled: true,
+                                logoX: next.x,
+                                logoY: next.y,
+                                logoWidth: next.width,
+                                logoHeight: next.height,
+                              });
+                            }}
+                            className="w-full px-2 py-1 rounded-lg border border-slate-300 text-xs font-mono bg-white"
+                          />
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -1182,6 +1448,8 @@ export const SlideMasterModal: React.FC<SlideMasterModalProps> = ({
 
               {/* 16:9 Live Preview Stage */}
               <div
+                ref={previewStageRef}
+                data-testid="master-preview-stage"
                 className="relative w-full aspect-video rounded-xl overflow-hidden shadow-md border border-slate-300 select-none"
                 style={{ background: bgPreview }}
               >
@@ -1219,7 +1487,7 @@ export const SlideMasterModal: React.FC<SlideMasterModalProps> = ({
                 {/* Header strip */}
                 {showOverlayInPreview && draft.headerBarEnabled && (
                   <div
-                    className="absolute top-0 left-0 right-0 h-9 border-b z-10"
+                    className="absolute top-0 left-0 right-0 h-9 border-b z-10 pointer-events-none"
                     style={{
                       backgroundColor: isDarkPreview
                         ? 'rgba(15,23,42,0.52)'
@@ -1234,7 +1502,7 @@ export const SlideMasterModal: React.FC<SlideMasterModalProps> = ({
                 {/* Accent Bar */}
                 {showOverlayInPreview && draft.accentBarPosition !== 'none' && (
                   <div
-                    className={`absolute left-0 right-0 h-1.5 z-10 ${
+                    className={`absolute left-0 right-0 h-1.5 z-10 pointer-events-none ${
                       draft.accentBarPosition === 'top' ? 'top-0' : 'bottom-0'
                     }`}
                     style={{ backgroundColor: draft.accentBarColor || primary }}
@@ -1245,7 +1513,7 @@ export const SlideMasterModal: React.FC<SlideMasterModalProps> = ({
                 {showOverlayInPreview && draft.brandName && (
                   <div
                     style={{ color: masterFg, fontFamily: headingCss }}
-                    className={`absolute top-2.5 text-[9.5px] font-bold tracking-wide uppercase truncate max-w-[55%] z-10 ${
+                    className={`absolute top-2.5 text-[9.5px] font-bold tracking-wide uppercase truncate max-w-[55%] z-10 pointer-events-none ${
                       draft.logoPosition === 'top-left' ? 'right-3.5 text-right' : 'left-3.5 text-left'
                     }`}
                   >
@@ -1253,22 +1521,49 @@ export const SlideMasterModal: React.FC<SlideMasterModalProps> = ({
                   </div>
                 )}
 
-                {/* Logo */}
+                {/* Interactive Draggable & Resizable Master Logo (1:1 with 960x540 stage) */}
                 {showOverlayInPreview && safeLogo && (
-                  <img
-                    src={safeLogo}
-                    alt="Logo"
-                    style={{ height: Math.max(14, Math.round((draft.logoHeight || 32) * 0.52)) }}
-                    className={`absolute max-w-[90px] object-contain z-10 ${
-                      draft.logoPosition === 'top-left'
-                        ? 'top-2.5 left-3'
-                        : draft.logoPosition === 'bottom-left'
-                        ? 'bottom-6 left-3'
-                        : draft.logoPosition === 'bottom-right'
-                        ? 'bottom-6 right-3'
-                        : 'top-2.5 right-3'
+                  <div
+                    data-testid="master-logo-draggable"
+                    onPointerDown={(e) => startLogoTransform(e, 'move')}
+                    title="Seret untuk memindah posisi logo · Tarik titik sudut untuk mengubah ukuran (tahan Shift untuk ubah bebas)"
+                    style={{
+                      left: `${(resolvedLogoRect.x / 960) * 100}%`,
+                      top: `${(resolvedLogoRect.y / 540) * 100}%`,
+                      width: `${(resolvedLogoRect.width / 960) * 100}%`,
+                      height: `${(resolvedLogoRect.height / 540) * 100}%`,
+                    }}
+                    className={`absolute z-30 group rounded border-[1.5px] transition-shadow ${
+                      logoDragMode
+                        ? 'border-[#0284C7] ring-2 ring-sky-400/40 cursor-grabbing bg-sky-500/10'
+                        : 'border-sky-500/80 hover:border-[#0284C7] hover:bg-sky-500/10 cursor-grab'
                     }`}
-                  />
+                  >
+                    <img
+                      src={safeLogo}
+                      alt="Logo"
+                      draggable={false}
+                      className="w-full h-full object-contain pointer-events-none select-none"
+                    />
+                    <span className="pointer-events-none absolute -top-5 left-0 px-1.5 py-0.5 rounded bg-slate-900/90 text-white text-[9px] font-mono whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity shadow">
+                      {resolvedLogoRect.width}×{resolvedLogoRect.height}px
+                    </span>
+                    {(
+                      [
+                        { dir: 'nw', pos: '-top-1.5 -left-1.5 cursor-nwse-resize' },
+                        { dir: 'ne', pos: '-top-1.5 -right-1.5 cursor-nesw-resize' },
+                        { dir: 'sw', pos: '-bottom-1.5 -left-1.5 cursor-nesw-resize' },
+                        { dir: 'se', pos: '-bottom-1.5 -right-1.5 cursor-nwse-resize' },
+                      ] as const
+                    ).map((h) => (
+                      <div
+                        key={h.dir}
+                        data-testid={`master-logo-resize-${h.dir}`}
+                        onPointerDown={(e) => startLogoTransform(e, h.dir)}
+                        className={`absolute ${h.pos} w-3 h-3 rounded-full bg-white border-2 border-[#0284C7] shadow-sm hover:scale-125 transition-transform`}
+                      />
+                    ))}
+                  </div>
                 )}
 
                 {/* Simulated Slide Content */}

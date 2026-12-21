@@ -49,6 +49,7 @@ import {
   sanitizeSafeImageSrc,
   shouldShowTriggerPressEffect,
 } from '../utils/courseLogic';
+import { resolveSlideMasterLogoRect } from '../utils/canvasTransform';
 import {
   clampVolume,
   computeEffectiveMusicVolume,
@@ -2186,7 +2187,6 @@ export const PreviewPlayerModal: React.FC<PreviewPlayerModalProps> = ({
             top: el.y,
             width: el.width,
             height: el.height,
-            opacity: el.opacity ?? 1,
             '--anim-dur': `${
               !animClass &&
               Math.max(el.animation.delayMs || 0, Math.round((el.startTime || 0) * 1000)) > 0
@@ -2231,9 +2231,13 @@ export const PreviewPlayerModal: React.FC<PreviewPlayerModalProps> = ({
           }}
         >
         <div
-          className={`w-full h-full ${emphasisClass}`}
-          style={{ transform: buildElementTransformCss(el) }}
+          className="w-full h-full"
+          style={{
+            opacity: el.opacity ?? 1,
+            transform: buildElementTransformCss(el),
+          }}
         >
+        <div className={`w-full h-full ${emphasisClass}`}>
         <div
           data-trigger-press={hasTriggerPress ? 'true' : undefined}
           className={`w-full h-full ${
@@ -2645,6 +2649,7 @@ export const PreviewPlayerModal: React.FC<PreviewPlayerModalProps> = ({
         </div>
         </div>
         </div>
+        </div>
       </div>
     );
   };
@@ -2675,10 +2680,18 @@ export const PreviewPlayerModal: React.FC<PreviewPlayerModalProps> = ({
         </div>
       )}
 
-      {/* Pure chromeless / focus stage: discreet hover corner controls + subtle bottom learner comfort dock */}
+      {/* Pure chromeless / focus stage: discreet top-right corner controls with integrated navigation dock beside Sound */}
       {isChromeless && !embedded && (
         <>
-          <div className="fixed top-2.5 right-3 z-[60] flex items-center gap-1.5 opacity-45 hover:opacity-100 focus-within:opacity-100 transition-opacity">
+          <div
+            className={`fixed top-2.5 right-3 z-[60] flex items-center gap-1.5 transition-opacity ${
+              bottomDockDecision.showDock && !isSingleSlideMode && course.slides.length > 1
+                ? showFocusChapters
+                  ? 'opacity-100'
+                  : 'opacity-92 hover:opacity-100 focus-within:opacity-100'
+                : 'opacity-45 hover:opacity-100 focus-within:opacity-100'
+            }`}
+          >
             {learnerFocusMode && !baseChromeless && (
               <button
                 type="button"
@@ -2699,6 +2712,77 @@ export const PreviewPlayerModal: React.FC<PreviewPlayerModalProps> = ({
               >
                 Lihat Semua Slide
               </button>
+            )}
+            {bottomDockDecision.showDock && !isSingleSlideMode && course.slides.length > 1 && (
+              <div
+                data-testid="learner-focus-dock"
+                className="h-8 flex items-center gap-1 px-1.5 rounded-full bg-slate-950/88 hover:bg-slate-950/96 border border-white/20 backdrop-blur-xl shadow-lg transition-all"
+              >
+                <button
+                  type="button"
+                  data-testid="focus-chapters-btn"
+                  onClick={() => setShowFocusChapters((v) => !v)}
+                  aria-expanded={showFocusChapters}
+                  title="Daftar Materi Kursus"
+                  className={`h-6 px-2 rounded-full text-[11px] font-medium flex items-center gap-1 transition-colors whitespace-nowrap ${
+                    showFocusChapters
+                      ? 'bg-sky-500/90 text-white'
+                      : 'text-slate-200 hover:bg-white/15 hover:text-white'
+                  }`}
+                >
+                  <List className="w-3.5 h-3.5" />
+                  <span>Materi</span>
+                </button>
+                <div className="w-px h-3.5 bg-white/15" />
+                <button
+                  type="button"
+                  disabled={currentIndex === 0}
+                  onClick={() => goToSlideIndex(currentIndex - 1)}
+                  title="Slide sebelumnya (Panah Kiri)"
+                  aria-label="Slide sebelumnya"
+                  className="w-6 h-6 rounded-full hover:bg-white/15 disabled:opacity-30 text-white flex items-center justify-center transition-colors"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+                <span className="text-[11px] font-medium text-slate-200 tabular-nums px-1 whitespace-nowrap">
+                  Slide <strong className="text-white">{currentIndex + 1}</strong>/{course.slides.length} · {learnerProgressPct}%
+                </span>
+                {currentIndex < course.slides.length - 1 ? (
+                  <button
+                    type="button"
+                    data-testid="focus-dock-next-btn"
+                    disabled={!advanceLock.allowed}
+                    title={advanceLock.reason || 'Lanjut ke slide berikutnya (Panah Kanan)'}
+                    onClick={() => {
+                      if (advanceLock.allowed) goToSlideIndex(currentIndex + 1);
+                    }}
+                    aria-label="Slide berikutnya"
+                    className="px-2.5 h-6 rounded-full bg-sky-500 hover:bg-sky-400 disabled:bg-slate-700 disabled:opacity-45 text-white text-[11px] font-bold flex items-center gap-1 transition-colors whitespace-nowrap shadow-sm"
+                  >
+                    {advanceLock.allowed ? (
+                      <>
+                        <span>Next</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </>
+                    ) : (
+                      <Lock className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="focus-dock-finish-btn"
+                    disabled={!advanceLock.allowed}
+                    onClick={() => {
+                      if (advanceLock.allowed) handleFinishCourse();
+                    }}
+                    className="px-2.5 h-6 rounded-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-white text-[11px] font-bold flex items-center gap-1 transition-colors whitespace-nowrap"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Selesai</span>
+                  </button>
+                )}
+              </div>
             )}
             <button
               type="button"
@@ -2761,7 +2845,7 @@ export const PreviewPlayerModal: React.FC<PreviewPlayerModalProps> = ({
           {bottomDockDecision.showDock && !isSingleSlideMode && course.slides.length > 1 && showFocusChapters && (
             <div
               data-testid="focus-chapters-popover"
-              className="fixed bottom-14 left-1/2 -translate-x-1/2 z-[61] w-[320px] max-w-[92vw] max-h-[55vh] overflow-y-auto rounded-2xl bg-slate-950/92 border border-white/15 backdrop-blur-2xl shadow-2xl p-2.5 text-slate-100"
+              className="fixed top-12 right-3 z-[61] w-[320px] max-w-[92vw] max-h-[55vh] overflow-y-auto rounded-2xl bg-slate-950/92 border border-white/15 backdrop-blur-2xl shadow-2xl p-2.5 text-slate-100"
             >
               <div className="px-2 py-1.5 border-b border-white/10 flex items-center justify-between mb-1.5">
                 <div>
@@ -2826,94 +2910,6 @@ export const PreviewPlayerModal: React.FC<PreviewPlayerModalProps> = ({
                   );
                 })}
               </div>
-            </div>
-          )}
-
-          {bottomDockDecision.showDock && !isSingleSlideMode && course.slides.length > 1 && (
-            <div
-              data-testid="learner-focus-dock"
-              className={`fixed bottom-3.5 left-1/2 -translate-x-1/2 z-[60] flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-slate-950/88 hover:bg-slate-950/96 border border-white/20 backdrop-blur-xl shadow-2xl transition-all ${
-                showFocusChapters ? 'opacity-100' : 'opacity-92 hover:opacity-100 focus-within:opacity-100'
-              }`}
-            >
-              <button
-                type="button"
-                data-testid="focus-chapters-btn"
-                onClick={() => setShowFocusChapters((v) => !v)}
-                aria-expanded={showFocusChapters}
-                title="Daftar Materi Kursus"
-                className={`h-7 px-2.5 rounded-full text-[11px] font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                  showFocusChapters
-                    ? 'bg-sky-500/90 text-white'
-                    : 'text-slate-200 hover:bg-white/15 hover:text-white'
-                }`}
-              >
-                <List className="w-3.5 h-3.5" />
-                <span>Materi</span>
-              </button>
-              <div className="w-px h-4 bg-white/15" />
-              <button
-                type="button"
-                disabled={currentIndex === 0}
-                onClick={() => goToSlideIndex(currentIndex - 1)}
-                title="Slide sebelumnya (Panah Kiri)"
-                aria-label="Slide sebelumnya"
-                className="w-7 h-7 rounded-full hover:bg-white/15 disabled:opacity-30 text-white flex items-center justify-center transition-colors"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <span className="text-[11px] font-medium text-slate-200 tabular-nums px-1.5 whitespace-nowrap">
-                Slide <strong className="text-white">{currentIndex + 1}</strong>/{course.slides.length} · {learnerProgressPct}%
-              </span>
-              {currentIndex < course.slides.length - 1 ? (
-                <button
-                  type="button"
-                  data-testid="focus-dock-next-btn"
-                  disabled={!advanceLock.allowed}
-                  title={advanceLock.reason || 'Lanjut ke slide berikutnya (Panah Kanan)'}
-                  onClick={() => {
-                    if (advanceLock.allowed) goToSlideIndex(currentIndex + 1);
-                  }}
-                  aria-label="Slide berikutnya"
-                  className="px-3 h-7 rounded-full bg-sky-500 hover:bg-sky-400 disabled:bg-slate-700 disabled:opacity-45 text-white text-[11px] font-bold flex items-center gap-1 transition-colors whitespace-nowrap shadow-sm"
-                >
-                  {advanceLock.allowed ? (
-                    <>
-                      <span>Next</span>
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </>
-                  ) : (
-                    <Lock className="w-3.5 h-3.5" />
-                  )}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  data-testid="focus-dock-finish-btn"
-                  disabled={!advanceLock.allowed}
-                  onClick={() => {
-                    if (advanceLock.allowed) handleFinishCourse();
-                  }}
-                  className="px-3 h-7 rounded-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-white text-[11px] font-bold flex items-center gap-1 transition-colors whitespace-nowrap"
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Selesai</span>
-                </button>
-              )}
-              <div className="w-px h-4 bg-white/15" />
-              <button
-                type="button"
-                onClick={() => setMasterMuted((m) => !m)}
-                title={masterMuted ? 'Aktifkan suara' : 'Bisukan suara'}
-                aria-label={masterMuted ? 'Aktifkan suara' : 'Bisukan suara'}
-                className="w-7 h-7 rounded-full hover:bg-white/15 text-slate-200 hover:text-white flex items-center justify-center transition-colors"
-              >
-                {masterMuted ? (
-                  <VolumeX className="w-3.5 h-3.5 text-rose-400" />
-                ) : (
-                  <Volume2 className="w-3.5 h-3.5" />
-                )}
-              </button>
             </div>
           )}
         </>
@@ -3410,6 +3406,7 @@ export const PreviewPlayerModal: React.FC<PreviewPlayerModalProps> = ({
                     );
                   })()}
                   {course.slideMaster?.enabled &&
+                    !currentSlide.excludeFromMaster &&
                     !(course.slideMaster.hideOnFirstSlide && currentIndex === 0) && (() => {
                       const sm = course.slideMaster!;
                       const bgRgb = parseCssColorToRgb(
@@ -3463,14 +3460,29 @@ export const PreviewPlayerModal: React.FC<PreviewPlayerModalProps> = ({
                               {sm.brandName}
                             </div>
                           )}
-                          {safeLogo && (
-                            <img
-                              src={safeLogo}
-                              alt=""
-                              style={{ height: Math.max(20, Math.min(64, sm.logoHeight || 32)) }}
-                              className={`absolute ${logoPosClass} max-w-[180px] object-contain opacity-95`}
-                            />
-                          )}
+                          {safeLogo && (() => {
+                            const logoRect = resolveSlideMasterLogoRect(sm);
+                            return logoRect.isCustom ? (
+                              <img
+                                src={safeLogo}
+                                alt=""
+                                style={{
+                                  left: logoRect.x,
+                                  top: logoRect.y,
+                                  width: logoRect.width,
+                                  height: logoRect.height,
+                                }}
+                                className="absolute object-contain opacity-95"
+                              />
+                            ) : (
+                              <img
+                                src={safeLogo}
+                                alt=""
+                                style={{ height: Math.max(20, Math.min(180, sm.logoHeight || 32)) }}
+                                className={`absolute ${logoPosClass} max-w-[220px] object-contain opacity-95`}
+                              />
+                            );
+                          })()}
                           {(sm.footerText || sm.showSlideNumber) && (
                             <div
                               style={{ color: masterFg }}

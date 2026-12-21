@@ -512,18 +512,60 @@ export function computeCtrlClickSelection(
   return { nextSelectedIds: merged, wasAlreadySelected: false };
 }
 
+export function normalizeMarqueeBox(box: {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}): { x: number; y: number; width: number; height: number } {
+  const x = box.width < 0 ? box.x + box.width : box.x;
+  const y = box.height < 0 ? box.y + box.height : box.y;
+  return {
+    x,
+    y,
+    width: Math.abs(box.width),
+    height: Math.abs(box.height),
+  };
+}
+
+export function shouldActivateDrag(
+  startClientX: number,
+  startClientY: number,
+  currClientX: number,
+  currClientY: number,
+  thresholdPx = 3
+): boolean {
+  return Math.hypot(currClientX - startClientX, currClientY - startClientY) >= thresholdPx;
+}
+
+export function isValidMarqueeDrag(
+  startX: number,
+  startY: number,
+  currX: number,
+  currY: number,
+  minDistanceStagePx = 14
+): boolean {
+  return Math.hypot(currX - startX, currY - startY) >= minDistanceStagePx;
+}
+
+export function computeHandleHitScale(zoomScale: number): number {
+  const safeScale = Math.max(0.35, Math.min(2.5, zoomScale || 1));
+  return Number(Math.max(0.75, Math.min(2.1, 1 / safeScale)).toFixed(3));
+}
+
 export function computeMarqueeIntersectingIds(
   elements: CanvasElement[],
   box: { x: number; y: number; width: number; height: number }
 ): string[] {
-  const bx2 = box.x + box.width;
-  const by2 = box.y + box.height;
+  const norm = normalizeMarqueeBox(box);
+  const bx2 = norm.x + norm.width;
+  const by2 = norm.y + norm.height;
   return elements
     .filter((el) => {
       if (el.hidden || el.locked) return false;
       const ex2 = el.x + el.width;
       const ey2 = el.y + el.height;
-      return !(ex2 < box.x || el.x > bx2 || ey2 < box.y || el.y > by2);
+      return !(ex2 < norm.x || el.x > bx2 || ey2 < norm.y || el.y > by2);
     })
     .map((el) => el.id);
 }
@@ -656,3 +698,88 @@ export function computeMultiResizePatches(
     sameSizeGuides: snapped.sameSizeGuides,
   };
 }
+
+export interface MasterLogoRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  isCustom: boolean;
+}
+
+export function clampMasterLogoRect(
+  rect: { x: number; y: number; width: number; height: number },
+  stageW = STAGE_W,
+  stageH = STAGE_H
+): { x: number; y: number; width: number; height: number } {
+  const width = Math.max(24, Math.min(Math.round(stageW * 0.8), Math.round(rect.width)));
+  const height = Math.max(16, Math.min(Math.round(stageH * 0.7), Math.round(rect.height)));
+  const x = Math.max(0, Math.min(stageW - width, Math.round(rect.x)));
+  const y = Math.max(0, Math.min(stageH - height, Math.round(rect.y)));
+  return { x, y, width, height };
+}
+
+export function computeMasterLogoSnapPosition(
+  position: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right' = 'top-right',
+  width: number,
+  height: number,
+  stageW = STAGE_W,
+  stageH = STAGE_H
+): { x: number; y: number } {
+  const marginX = 20;
+  const marginTop = 16;
+  const marginBottom = 22;
+  const clamped = clampMasterLogoRect({ x: 0, y: 0, width, height }, stageW, stageH);
+  if (position === 'top-left') return { x: marginX, y: marginTop };
+  if (position === 'bottom-left') return { x: marginX, y: Math.max(0, stageH - clamped.height - marginBottom) };
+  if (position === 'bottom-right') {
+    return {
+      x: Math.max(0, stageW - clamped.width - marginX),
+      y: Math.max(0, stageH - clamped.height - marginBottom),
+    };
+  }
+  return { x: Math.max(0, stageW - clamped.width - marginX), y: marginTop };
+}
+
+export function resolveSlideMasterLogoRect(
+  master: {
+    logoPosition?: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+    logoX?: number;
+    logoY?: number;
+    logoWidth?: number;
+    logoHeight?: number;
+    logoHeightPx?: number;
+  },
+  stageW = STAGE_W,
+  stageH = STAGE_H
+): MasterLogoRect {
+  const hasCustom =
+    typeof master.logoX === 'number' &&
+    Number.isFinite(master.logoX) &&
+    typeof master.logoY === 'number' &&
+    Number.isFinite(master.logoY) &&
+    typeof master.logoWidth === 'number' &&
+    Number.isFinite(master.logoWidth) &&
+    typeof master.logoHeight === 'number' &&
+    Number.isFinite(master.logoHeight);
+
+  if (hasCustom) {
+    const clamped = clampMasterLogoRect(
+      {
+        x: master.logoX!,
+        y: master.logoY!,
+        width: master.logoWidth!,
+        height: master.logoHeight!,
+      },
+      stageW,
+      stageH
+    );
+    return { ...clamped, isCustom: true };
+  }
+
+  const h = Math.max(20, Math.min(180, Math.round(master.logoHeight ?? master.logoHeightPx ?? 36)));
+  const w = Math.max(40, Math.min(260, Math.round(master.logoWidth ?? h * 3)));
+  const snap = computeMasterLogoSnapPosition(master.logoPosition || 'top-right', w, h, stageW, stageH);
+  return { x: snap.x, y: snap.y, width: w, height: h, isCustom: false };
+}
+

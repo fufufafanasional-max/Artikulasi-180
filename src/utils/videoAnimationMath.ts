@@ -210,128 +210,194 @@ function evaluateEntrance(
   elHeight: number
 ): Partial<ElementVideoTransform> {
   if (type === 'none' || rawP >= 1) return {};
-  const p = applyAnimationEasing(rawP, easing);
+  const t = clamp01(rawP);
+  const p = applyAnimationEasing(t, easing);
   const inv = 1 - p;
-  const springP = applyAnimationEasing(rawP, 'spring');
-  const bounceOvershoot = Math.sin(clamp01(rawP) * Math.PI) * 0.14;
+  const springP = applyAnimationEasing(t, 'spring');
+  // Smooth damped 2.5-cycle overshoot wave for tactile spring & bounce presets
+  const dampedWave = Math.sin(t * Math.PI * 2.5) * Math.exp(-3.6 * t);
+  // Bell curve velocity envelope (peaks mid-flight, zero at rest) for directional motion blur
+  const speedBlur = Math.pow(1 - t, 1.55);
 
   switch (type) {
     case 'fade':
-      return { opacity: p };
+      return {
+        opacity: clamp01(p * 1.15),
+        translateY: 10 * inv,
+        scaleX: 0.978 + 0.022 * springP,
+        scaleY: 0.978 + 0.022 * springP,
+        blurPx: speedBlur * 4.5,
+      };
     case 'fly-left':
     case 'slide-blur-left':
     case 'lightspeed-in':
-    case 'skew-slide':
+    case 'skew-slide': {
+      const dist = Math.max(96, elWidth * (type === 'lightspeed-in' ? 0.92 : 0.72));
+      const overshoot = type === 'lightspeed-in' || type === 'skew-slide' ? 1 - springP : inv - dampedWave * 0.08;
       return {
-        opacity: clamp01(rawP * 1.4),
-        translateX: -Math.max(90, elWidth * 0.65) * inv,
-        blurPx: type === 'slide-blur-left' ? inv * 8 : 0,
+        opacity: clamp01(t * 2.1),
+        translateX: -dist * overshoot,
+        rotationDeg: (type === 'lightspeed-in' ? -4.5 : -2.2) * inv,
+        scaleX: 1 + (type === 'lightspeed-in' ? 0.14 : 0.06) * speedBlur,
+        scaleY: 1 - (type === 'lightspeed-in' ? 0.06 : 0.02) * speedBlur,
+        blurPx: speedBlur * (type === 'slide-blur-left' ? 12 : type === 'lightspeed-in' ? 11 : 6.5),
       };
+    }
     case 'fly-right':
-    case 'slide-blur-right':
+    case 'slide-blur-right': {
+      const dist = Math.max(96, elWidth * 0.72);
       return {
-        opacity: clamp01(rawP * 1.4),
-        translateX: Math.max(90, elWidth * 0.65) * inv,
-        blurPx: type === 'slide-blur-right' ? inv * 8 : 0,
+        opacity: clamp01(t * 2.1),
+        translateX: dist * (inv - dampedWave * 0.08),
+        rotationDeg: 2.2 * inv,
+        scaleX: 1 + 0.06 * speedBlur,
+        scaleY: 1 - 0.02 * speedBlur,
+        blurPx: speedBlur * (type === 'slide-blur-right' ? 12 : 6.5),
       };
+    }
     case 'fly-top':
     case 'float-down':
     case 'elastic-drop':
-    case 'drop-scale':
+    case 'drop-scale': {
+      const dist = Math.max(66, elHeight * (type === 'elastic-drop' ? 0.75 : 0.6));
+      const prog = type === 'elastic-drop' || type === 'drop-scale' ? 1 - springP : inv;
+      const squash = type === 'elastic-drop' ? dampedWave * 0.12 : 0;
       return {
-        opacity: clamp01(rawP * 1.4),
-        translateY: -Math.max(55, elHeight * 0.55) * (type === 'elastic-drop' ? 1 - springP : inv),
-        scaleX: type === 'drop-scale' ? 1 + 0.18 * inv : 1,
-        scaleY: type === 'drop-scale' ? 1 + 0.18 * inv : 1,
+        opacity: clamp01(t * 2.0),
+        translateY: -dist * prog,
+        scaleX: (type === 'drop-scale' ? 1 + 0.48 * inv : 1) + squash,
+        scaleY: (type === 'drop-scale' ? 1 + 0.48 * inv : 1) - squash * 0.85,
+        blurPx: speedBlur * (type === 'drop-scale' ? 9 : 5.5),
       };
+    }
     case 'fly-bottom':
     case 'float':
     case 'parallax-rise':
-    case 'slide-blur-up':
+    case 'slide-blur-up': {
+      const dist = Math.max(54, elHeight * (type === 'parallax-rise' ? 0.65 : 0.52));
       return {
-        opacity: clamp01(rawP * 1.35),
-        translateY: Math.max(42, elHeight * 0.45) * inv,
-        blurPx: type === 'slide-blur-up' ? inv * 7 : 0,
+        opacity: clamp01(t * 1.85),
+        translateY: dist * (inv - dampedWave * 0.06),
+        scaleX: 0.93 + 0.07 * springP,
+        scaleY: 0.93 + 0.07 * springP,
+        blurPx: speedBlur * (type === 'slide-blur-up' ? 11 : 6),
       };
+    }
     case 'glide-diagonal':
       return {
-        opacity: clamp01(rawP * 1.35),
-        translateX: -64 * inv,
-        translateY: 42 * inv,
+        opacity: clamp01(t * 1.9),
+        translateX: -82 * (inv - dampedWave * 0.05),
+        translateY: 56 * (inv - dampedWave * 0.05),
+        rotationDeg: -7 * inv,
+        scaleX: 0.9 + 0.1 * springP,
+        scaleY: 0.9 + 0.1 * springP,
+        blurPx: speedBlur * 7.5,
       };
     case 'zoom':
     case 'focus-expand':
       return {
-        opacity: p,
-        scaleX: 0.72 + 0.28 * p,
-        scaleY: 0.72 + 0.28 * p,
+        opacity: clamp01(t * 1.9),
+        scaleX: 0.72 + 0.28 * springP,
+        scaleY: 0.72 + 0.28 * springP,
+        blurPx: speedBlur * (type === 'focus-expand' ? 11 : 6.5),
       };
     case 'zoom-out-in':
       return {
-        opacity: p,
-        scaleX: 1.28 - 0.28 * p,
-        scaleY: 1.28 - 0.28 * p,
+        opacity: clamp01(t * 1.9),
+        scaleX: 1.44 - 0.44 * springP,
+        scaleY: 1.44 - 0.44 * springP,
+        blurPx: speedBlur * 9,
       };
     case 'pop-bounce':
     case 'rubber-pop':
     case 'spring-up':
-    case 'boomerang-in':
+    case 'boomerang-in': {
+      const squash = type === 'rubber-pop' ? dampedWave * 0.22 : dampedWave * 0.08;
       return {
-        opacity: clamp01(rawP * 1.8),
-        scaleX: Math.max(0.2, 0.55 + 0.45 * springP + (type === 'rubber-pop' ? bounceOvershoot : 0)),
-        scaleY: Math.max(0.2, 0.55 + 0.45 * springP - (type === 'rubber-pop' ? bounceOvershoot * 0.5 : 0)),
-        translateY: type === 'spring-up' ? 38 * (1 - springP) : 0,
+        opacity: clamp01(t * 2.4),
+        scaleX: Math.max(0.2, 0.52 + 0.48 * springP + squash),
+        scaleY: Math.max(0.2, 0.52 + 0.48 * springP - squash * 0.8),
+        translateX: type === 'boomerang-in' ? -105 * (1 - springP) : 0,
+        translateY: type === 'spring-up' ? 62 * (1 - springP) : 0,
+        rotationDeg: type === 'boomerang-in' ? -9 * inv : 0,
+        blurPx: speedBlur * (type === 'boomerang-in' ? 8.5 : 4.5),
       };
+    }
     case 'bounce-left':
       return {
-        opacity: clamp01(rawP * 1.8),
-        translateX: -110 * (1 - springP),
+        opacity: clamp01(t * 2.2),
+        translateX: -125 * (1 - springP),
+        scaleX: 1 + dampedWave * 0.08,
+        scaleY: 1 - dampedWave * 0.05,
+        blurPx: speedBlur * 7,
       };
     case 'bounce-right':
       return {
-        opacity: clamp01(rawP * 1.8),
-        translateX: 110 * (1 - springP),
+        opacity: clamp01(t * 2.2),
+        translateX: 125 * (1 - springP),
+        scaleX: 1 + dampedWave * 0.08,
+        scaleY: 1 - dampedWave * 0.05,
+        blurPx: speedBlur * 7,
       };
     case 'bounce-up':
       return {
-        opacity: clamp01(rawP * 1.8),
-        translateY: 85 * (1 - springP),
+        opacity: clamp01(t * 2.2),
+        translateY: 96 * (1 - springP),
+        scaleX: 1 - dampedWave * 0.06,
+        scaleY: 1 + dampedWave * 0.09,
+        blurPx: speedBlur * 6,
       };
     case 'blur-reveal':
       return {
-        opacity: p,
-        blurPx: inv * 12,
-        scaleX: 0.96 + 0.04 * p,
-        scaleY: 0.96 + 0.04 * p,
+        opacity: clamp01(t * 1.65),
+        blurPx: speedBlur * 18,
+        scaleX: 1.09 - 0.09 * springP,
+        scaleY: 1.09 - 0.09 * springP,
       };
     case 'spin-in':
     case 'spiral-in':
     case 'vortex-in':
-    case 'newspaper-in':
+    case 'newspaper-in': {
+      const spinDeg =
+        type === 'newspaper-in'
+          ? -540
+          : type === 'vortex-in'
+          ? -380
+          : type === 'spiral-in'
+          ? -260
+          : -200;
       return {
-        opacity: p,
-        scaleX: 0.35 + 0.65 * p,
-        scaleY: 0.35 + 0.65 * p,
-        rotationDeg: (type === 'vortex-in' || type === 'newspaper-in' ? -360 : -140) * inv,
+        opacity: clamp01(t * 2.0),
+        scaleX: Math.max(0.15, 0.28 + 0.72 * springP),
+        scaleY: Math.max(0.15, 0.28 + 0.72 * springP),
+        translateX: type === 'spiral-in' ? -58 * inv : 0,
+        translateY: type === 'spiral-in' ? -44 * inv : 0,
+        rotationDeg: spinDeg * (1 - springP),
+        blurPx: speedBlur * 8,
       };
+    }
     case 'roll-in-left':
       return {
-        opacity: p,
-        translateX: -100 * inv,
-        rotationDeg: -75 * inv,
+        opacity: clamp01(t * 2.0),
+        translateX: -120 * (1 - springP),
+        rotationDeg: -52 * (1 - springP),
+        blurPx: speedBlur * 6.5,
       };
     case 'roll-in-right':
       return {
-        opacity: p,
-        translateX: 100 * inv,
-        rotationDeg: 75 * inv,
+        opacity: clamp01(t * 2.0),
+        translateX: 120 * (1 - springP),
+        rotationDeg: 52 * (1 - springP),
+        blurPx: speedBlur * 6.5,
       };
     case 'flip-up':
     case 'flip-down':
     case 'fold-open':
       return {
-        opacity: clamp01(rawP * 1.5),
-        scaleY: Math.max(0.05, p),
+        opacity: clamp01(t * 2.0),
+        scaleY: Math.max(0.06, springP),
+        translateY: (type === 'flip-up' ? 30 : -28) * inv,
+        blurPx: speedBlur * 5,
       };
     case 'flip-left':
     case 'flip-right':
@@ -339,43 +405,80 @@ function evaluateEntrance(
     case 'door-swing':
     case 'unfold-horizontal':
       return {
-        opacity: clamp01(rawP * 1.5),
-        scaleX: Math.max(0.05, p),
+        opacity: clamp01(t * 2.0),
+        scaleX: Math.max(0.06, springP),
+        translateX: type === 'flip-left' ? -30 * inv : type === 'flip-right' ? 30 * inv : 0,
+        blurPx: speedBlur * 5,
       };
     case 'wipe-right':
     case 'curtain-left':
       return {
-        opacity: clamp01(rawP * 3),
+        opacity: clamp01(t * 3.2),
+        translateX: -16 * inv,
         clipInset: { top: 0, right: inv, bottom: 0, left: 0 },
+        blurPx: speedBlur * 3.5,
       };
     case 'wipe-left':
     case 'curtain-right':
       return {
-        opacity: clamp01(rawP * 3),
+        opacity: clamp01(t * 3.2),
+        translateX: 16 * inv,
         clipInset: { top: 0, right: 0, bottom: 0, left: inv },
+        blurPx: speedBlur * 3.5,
       };
     case 'wipe-up':
       return {
-        opacity: clamp01(rawP * 3),
+        opacity: clamp01(t * 3.2),
+        translateY: 16 * inv,
         clipInset: { top: inv, right: 0, bottom: 0, left: 0 },
+        blurPx: speedBlur * 3.5,
       };
     case 'wipe-down':
       return {
-        opacity: clamp01(rawP * 3),
+        opacity: clamp01(t * 3.2),
+        translateY: -16 * inv,
         clipInset: { top: 0, right: 0, bottom: inv, left: 0 },
+        blurPx: speedBlur * 3.5,
       };
     case 'split-reveal':
     case 'diamond-reveal':
     case 'iris-circle':
       return {
-        opacity: clamp01(rawP * 2.2),
+        opacity: clamp01(t * 2.6),
+        scaleX: 1.04 - 0.04 * p,
+        scaleY: 1.04 - 0.04 * p,
         clipInset: { top: 0, right: inv * 0.5, bottom: 0, left: inv * 0.5 },
+        blurPx: speedBlur * 4,
       };
     case 'split-vertical':
       return {
-        opacity: clamp01(rawP * 2.2),
+        opacity: clamp01(t * 2.6),
+        scaleX: 1.03 - 0.03 * p,
+        scaleY: 1.03 - 0.03 * p,
         clipInset: { top: inv * 0.5, right: 0, bottom: inv * 0.5, left: 0 },
+        blurPx: speedBlur * 4,
       };
+    case 'gravity-prism':
+      return {
+        opacity: clamp01(t * 2.1),
+        translateY: 46 * (1 - springP),
+        scaleX: 0.82 + 0.18 * springP,
+        scaleY: 0.82 + 0.18 * springP,
+        blurPx: speedBlur * 12,
+      };
+    case 'roulette': {
+      // High-RPM casino wheel spin -> smooth friction deceleration -> mechanical ratchet settle
+      const decel = 1 - Math.pow(1 - t, 3.2);
+      const ratchet = t > 0.72 ? Math.sin(((t - 0.72) / 0.28) * Math.PI * 2.2) * (1 - t) * 24 : 0;
+      const scale = 0.34 + 0.66 * Math.min(1.045, decel * 1.05) - (t > 0.65 ? (t - 0.65) * 0.12 : 0);
+      return {
+        opacity: clamp01(t * 3.8),
+        scaleX: Math.max(0.25, scale),
+        scaleY: Math.max(0.25, scale),
+        rotationDeg: -720 * (1 - decel) + ratchet,
+        blurPx: t < 0.55 ? (1 - t / 0.55) * 6 : 0,
+      };
+    }
     default:
       return { opacity: p };
   }
@@ -394,18 +497,19 @@ function evaluateEmphasis(
     case 'zoom-pulse':
     case 'focus-pop':
     case 'pop-beat': {
-      const amp = type === 'breathe' ? 0.035 : 0.06;
-      const freq = type === 'pop-beat' ? 1.1 : 0.55;
-      const s = 1 + Math.sin(w * freq) * amp;
-      return { scaleX: s, scaleY: s };
+      const amp = type === 'breathe' ? 0.042 : type === 'focus-pop' ? 0.085 : 0.068;
+      const freq = type === 'pop-beat' ? 0.95 : 0.48;
+      const wave = Math.sin(w * freq) + 0.18 * Math.sin(w * freq * 2);
+      const s = 1 + wave * amp;
+      return { scaleX: s, scaleY: s, translateY: -Math.max(0, wave) * 2.5 };
     }
     case 'heartbeat': {
-      const cycle = (activeElapsedSec * 0.85) % 1;
+      const cycle = (activeElapsedSec * 0.68) % 1;
       const beat =
         cycle < 0.14
-          ? Math.sin((cycle / 0.14) * Math.PI) * 0.09
+          ? Math.sin((cycle / 0.14) * Math.PI) * 0.11
           : cycle >= 0.22 && cycle < 0.36
-          ? Math.sin(((cycle - 0.22) / 0.14) * Math.PI) * 0.065
+          ? Math.sin(((cycle - 0.22) / 0.14) * Math.PI) * 0.08
           : 0;
       return { scaleX: 1 + beat, scaleY: 1 + beat };
     }
@@ -414,43 +518,77 @@ function evaluateEmphasis(
     case 'levitate':
     case 'bounce-gentle':
     case 'bounce-3d': {
-      const amp = type === 'bob-soft' ? 5 : 8;
-      return { translateY: Math.sin(w * 0.5) * -amp };
+      const amp = type === 'bob-soft' ? 6.5 : type === 'levitate' ? 12 : 10;
+      const lift = Math.sin(w * 0.44);
+      const s = 1 + Math.max(0, lift) * 0.025;
+      return { translateY: lift * -amp, scaleX: s, scaleY: s };
     }
     case 'orbit-float':
       return {
-        translateX: Math.cos(w * 0.45) * 6,
-        translateY: Math.sin(w * 0.45) * 5,
+        translateX: Math.cos(w * 0.4) * 8,
+        translateY: Math.sin(w * 0.4) * 7 - 3,
+        scaleX: 1 + Math.sin(w * 0.4) * 0.02,
+        scaleY: 1 + Math.sin(w * 0.4) * 0.02,
       };
     case 'teeter':
     case 'swing':
     case 'sway':
     case 'pendulum':
     case 'bell-ring':
-    case 'swing-3d':
-      return { rotationDeg: Math.sin(w * 0.65) * 5 };
+    case 'swing-3d': {
+      const amp = type === 'bell-ring' ? 9 : type === 'swing' ? 7 : 5;
+      return {
+        rotationDeg: Math.sin(w * 0.62) * amp,
+        translateX: type === 'sway' ? Math.sin(w * 0.62) * 7 : 0,
+      };
+    }
     case 'wobble':
     case 'tilt-shake':
     case 'head-shake':
     case 'vibrate':
-    case 'glitch-micro':
+    case 'glitch-micro': {
+      const burst = type === 'vibrate' || type === 'glitch-micro' ? (((activeElapsedSec % 2.4) > 1.85) ? 1 : 0) : 1;
       return {
-        translateX: Math.sin(w * 2.2) * (type === 'vibrate' || type === 'glitch-micro' ? 2.5 : 4.5),
-        rotationDeg: Math.sin(w * 2.2) * (type === 'wobble' ? 3 : 1),
+        translateX: burst * Math.sin(w * 2.8) * (type === 'vibrate' || type === 'glitch-micro' ? 4 : 6.5),
+        rotationDeg: burst * Math.sin(w * 2.8) * (type === 'wobble' ? 4.2 : 1.8),
       };
+    }
     case 'jello':
     case 'rubber-loop':
     case 'squash-stretch':
     case 'jelly-bounce': {
-      const sq = Math.sin(w * 0.85) * 0.055;
-      return { scaleX: 1 + sq, scaleY: 1 - sq };
+      const sq = Math.sin(w * 0.8) * 0.095;
+      return {
+        scaleX: 1 + sq,
+        scaleY: 1 - sq,
+        translateY: type === 'jelly-bounce' || type === 'squash-stretch' ? -Math.max(0, -sq) * 75 : 0,
+      };
     }
     case 'tada': {
-      const s = 1 + Math.sin(w * 0.75) * 0.05;
-      return { scaleX: s, scaleY: s, rotationDeg: Math.sin(w * 2.25) * 3.5 };
+      const s = 1 + Math.sin(w * 0.65) * 0.075;
+      return { scaleX: s, scaleY: s, rotationDeg: Math.sin(w * 2.4) * 4.5 };
     }
     case 'spin-slow':
-      return { rotationDeg: (activeElapsedSec * 36) % 360 };
+      return { rotationDeg: (activeElapsedSec * 42) % 360 };
+    case 'roulette': {
+      // Anticipation wind-up -> 3x spin -> mechanical ratchet overshoot settle
+      const cycle = (activeElapsedSec % 3.6) / 3.6;
+      if (cycle < 0.07) {
+        const wUp = Math.sin((cycle / 0.07) * Math.PI);
+        return { rotationDeg: -22 * wUp, scaleX: 1 - 0.04 * wUp, scaleY: 1 - 0.04 * wUp };
+      }
+      const spinPhase = clamp01((cycle - 0.07) / 0.83);
+      const decel = 1 - Math.pow(1 - spinPhase, 3.2);
+      const ratchet = spinPhase > 0.78 ? Math.sin(((spinPhase - 0.78) / 0.22) * Math.PI * 2.2) * (1 - spinPhase) * 28 : 0;
+      const lift = Math.sin(spinPhase * Math.PI) * 0.05;
+      return { rotationDeg: decel * 1080 + ratchet, scaleX: 1 + lift, scaleY: 1 + lift };
+    }
+    case 'aurora-pulse':
+      return {
+        translateY: Math.sin(w * 0.45) * -6,
+        scaleX: 1 + Math.sin(w * 0.45) * 0.03,
+        scaleY: 1 + Math.sin(w * 0.45) * 0.03,
+      };
     case 'shimmer':
     case 'flash-soft':
     case 'twinkle':
@@ -460,13 +598,22 @@ function evaluateEmphasis(
     case 'glow-rose':
     case 'color-glow':
     case 'ripple-pulse':
-    case 'sonar-ring':
-      return { opacity: 0.84 + 0.16 * (0.5 + 0.5 * Math.sin(w * 0.75)) };
+    case 'sonar-ring': {
+      const glowWave = 0.5 + 0.5 * Math.sin(w * 0.65);
+      return {
+        opacity: 0.86 + 0.14 * glowWave,
+        scaleX: 1 + glowWave * 0.028,
+        scaleY: 1 + glowWave * 0.028,
+      };
+    }
     case 'flip-gentle':
     case 'flip-card-peek':
     case 'tilt-3d':
     case 'wave-skew':
-      return { scaleX: 0.92 + 0.08 * Math.cos(w * 0.55) };
+      return {
+        scaleX: 0.88 + 0.12 * Math.cos(w * 0.52),
+        translateY: -Math.abs(Math.sin(w * 0.52)) * 3.5,
+      };
     default:
       return {};
   }
@@ -479,57 +626,124 @@ function evaluateExit(
   elHeight: number
 ): Partial<ElementVideoTransform> {
   if (!type || type === 'none' || rawP <= 0) return {};
-  const p = applyAnimationEasing(rawP, 'ease-in-out');
-  const rem = 1 - p;
+  const t = clamp01(rawP);
+  // Anticipation curve: slight pull-back in first 22% before kinetic acceleration out
+  const antic = t < 0.22 ? Math.sin((t / 0.22) * Math.PI) : 0;
+  const moveT = t < 0.2 ? 0 : clamp01((t - 0.2) / 0.8);
+  const p = applyAnimationEasing(moveT, 'ease-in-out');
+  const rem = clamp01(1 - applyAnimationEasing(t, 'ease-in-out'));
+  const exitBlur = Math.pow(moveT, 1.4);
 
   switch (type) {
     case 'fade-out':
-      return { opacity: rem };
+      return { opacity: rem, translateY: -12 * p, scaleX: 1 - 0.04 * p, scaleY: 1 - 0.04 * p, blurPx: exitBlur * 6 };
     case 'fly-out-left':
     case 'skew-out-left':
-      return { opacity: rem, translateX: -Math.max(90, elWidth * 0.6) * p };
+      return {
+        opacity: rem,
+        translateX: 14 * antic - Math.max(105, elWidth * 0.72) * p,
+        rotationDeg: -4 * p,
+        blurPx: exitBlur * 10,
+      };
     case 'fly-out-right':
     case 'skew-out-right':
     case 'lightspeed-out':
-      return { opacity: rem, translateX: Math.max(90, elWidth * 0.6) * p };
+      return {
+        opacity: rem,
+        translateX: -14 * antic + Math.max(110, elWidth * (type === 'lightspeed-out' ? 0.95 : 0.72)) * p,
+        rotationDeg: 4 * p,
+        scaleX: 1 + (type === 'lightspeed-out' ? 0.18 : 0.06) * p,
+        blurPx: exitBlur * (type === 'lightspeed-out' ? 14 : 10),
+      };
     case 'fly-out-top':
     case 'float-out':
-      return { opacity: rem, translateY: -Math.max(55, elHeight * 0.5) * p };
+      return {
+        opacity: rem,
+        translateY: 10 * antic - Math.max(66, elHeight * 0.56) * p,
+        scaleX: 1 - 0.06 * p,
+        scaleY: 1 - 0.06 * p,
+        blurPx: exitBlur * 8,
+      };
     case 'fly-out-bottom':
     case 'float-out-down':
     case 'drop-out':
-      return { opacity: rem, translateY: Math.max(55, elHeight * 0.5) * p };
+      return {
+        opacity: rem,
+        translateY: -14 * antic + Math.max(76, elHeight * 0.65) * p,
+        rotationDeg: type === 'drop-out' ? -4 * antic + 18 * p : 0,
+        blurPx: exitBlur * 8,
+      };
     case 'glide-out-diagonal':
-      return { opacity: rem, translateX: 70 * p, translateY: -45 * p };
+      return {
+        opacity: rem,
+        translateX: -10 * antic + 88 * p,
+        translateY: -8 * antic + 62 * p,
+        rotationDeg: 8 * p,
+        scaleX: 1 - 0.14 * p,
+        scaleY: 1 - 0.14 * p,
+        blurPx: exitBlur * 9,
+      };
     case 'zoom-out':
-    case 'pop-out':
-      return { opacity: rem, scaleX: 1 - 0.35 * p, scaleY: 1 - 0.35 * p };
+    case 'pop-out': {
+      const s = 1 + (type === 'pop-out' ? 0.12 : 0.04) * antic - 0.44 * p;
+      return { opacity: rem, scaleX: Math.max(0.1, s), scaleY: Math.max(0.1, s), blurPx: exitBlur * 8 };
+    }
     case 'blur-out':
-      return { opacity: rem, blurPx: p * 12 };
+      return { opacity: rem, scaleX: 1 + 0.08 * p, scaleY: 1 + 0.08 * p, blurPx: exitBlur * 18 };
     case 'shrink-spin-out':
     case 'spiral-out':
-      return { opacity: rem, scaleX: Math.max(0.1, rem), scaleY: Math.max(0.1, rem), rotationDeg: 180 * p };
+      return {
+        opacity: rem,
+        scaleX: Math.max(0.1, 1 + 0.05 * antic - 0.85 * p),
+        scaleY: Math.max(0.1, 1 + 0.05 * antic - 0.85 * p),
+        translateX: type === 'spiral-out' ? 60 * p : 0,
+        translateY: type === 'spiral-out' ? -42 * p : 0,
+        rotationDeg: -14 * antic + (type === 'spiral-out' ? 320 : 220) * p,
+        blurPx: exitBlur * 10,
+      };
     case 'roll-out-right':
-      return { opacity: rem, translateX: 110 * p, rotationDeg: 90 * p };
+      return {
+        opacity: rem,
+        translateX: -12 * antic + 125 * p,
+        rotationDeg: -8 * antic + 62 * p,
+        blurPx: exitBlur * 8,
+      };
     case 'flip-out-up':
     case 'flip-out-down':
-      return { opacity: rem, scaleY: Math.max(0.05, rem) };
+      return {
+        opacity: rem,
+        scaleY: Math.max(0.05, 1 - 0.95 * p),
+        translateY: (type === 'flip-out-up' ? -24 : 24) * p,
+        blurPx: exitBlur * 6,
+      };
     case 'swivel-out':
     case 'door-close':
-      return { opacity: rem, scaleX: Math.max(0.05, rem) };
+      return {
+        opacity: rem,
+        scaleX: Math.max(0.05, 1 - 0.95 * p),
+        blurPx: exitBlur * 6,
+      };
     case 'wipe-out-left':
-      return { opacity: rem > 0.05 ? 1 : 0, clipInset: { top: 0, right: p, bottom: 0, left: 0 } };
+      return { opacity: rem > 0.05 ? 1 : 0, translateX: -12 * p, clipInset: { top: 0, right: p, bottom: 0, left: 0 }, blurPx: exitBlur * 4 };
     case 'wipe-out-right':
-      return { opacity: rem > 0.05 ? 1 : 0, clipInset: { top: 0, right: 0, bottom: 0, left: p } };
+      return { opacity: rem > 0.05 ? 1 : 0, translateX: 12 * p, clipInset: { top: 0, right: 0, bottom: 0, left: p }, blurPx: exitBlur * 4 };
     case 'wipe-out-up':
-      return { opacity: rem > 0.05 ? 1 : 0, clipInset: { top: 0, right: 0, bottom: p, left: 0 } };
+      return { opacity: rem > 0.05 ? 1 : 0, translateY: -12 * p, clipInset: { top: 0, right: 0, bottom: p, left: 0 }, blurPx: exitBlur * 4 };
     case 'wipe-out-down':
-      return { opacity: rem > 0.05 ? 1 : 0, clipInset: { top: p, right: 0, bottom: 0, left: 0 } };
+      return { opacity: rem > 0.05 ? 1 : 0, translateY: 12 * p, clipInset: { top: p, right: 0, bottom: 0, left: 0 }, blurPx: exitBlur * 4 };
     case 'split-out-h':
     case 'iris-out':
-      return { opacity: rem > 0.05 ? 1 : 0, clipInset: { top: 0, right: p * 0.5, bottom: 0, left: p * 0.5 } };
+      return { opacity: rem > 0.05 ? 1 : 0, scaleX: 1 - 0.08 * p, scaleY: 1 - 0.08 * p, clipInset: { top: 0, right: p * 0.5, bottom: 0, left: p * 0.5 } };
     case 'split-out-v':
-      return { opacity: rem > 0.05 ? 1 : 0, clipInset: { top: p * 0.5, right: 0, bottom: p * 0.5, left: 0 } };
+      return { opacity: rem > 0.05 ? 1 : 0, scaleX: 1 - 0.08 * p, scaleY: 1 - 0.08 * p, clipInset: { top: p * 0.5, right: 0, bottom: p * 0.5, left: 0 } };
+    case 'prism-dissolve':
+      return {
+        opacity: rem,
+        translateY: -34 * p,
+        scaleX: 1 + 0.05 * antic - 0.12 * p,
+        scaleY: 1 + 0.05 * antic - 0.12 * p,
+        blurPx: exitBlur * 15,
+      };
     default:
       return { opacity: rem };
   }
@@ -685,8 +899,10 @@ export function evaluateSlideTransitionState(
   stageW = 960,
   stageH = 540
 ): SlideTransitionFrameState {
-  const p = applyAnimationEasing(clamp01(rawProgress), 'ease-in-out');
+  const t = clamp01(rawProgress);
+  const p = applyAnimationEasing(t, 'ease-in-out');
   const inv = 1 - p;
+  const midPeak = Math.sin(t * Math.PI);
 
   const base: SlideTransitionFrameState = {
     fromAlpha: 1,
@@ -707,53 +923,120 @@ export function evaluateSlideTransitionState(
     case 'none':
       return { ...base, fromAlpha: 0, toAlpha: 1 };
     case 'fade':
+      return {
+        ...base,
+        fromAlpha: inv,
+        fromScale: 1 - 0.02 * p,
+        toAlpha: p,
+        toScale: 1.022 - 0.022 * p,
+        toBlurPx: inv * 4.5,
+      };
     case 'cross-glow':
     case 'film-flash':
-      return { ...base, fromAlpha: 1, toAlpha: p };
+      return {
+        ...base,
+        fromAlpha: inv,
+        fromScale: 1 + 0.04 * p,
+        fromBlurPx: midPeak * 8,
+        toAlpha: clamp01(p * 1.15),
+        toScale: 1.07 - 0.07 * p,
+        toBlurPx: midPeak * 9,
+      };
     case 'soft-drift':
     case 'horizon-mist':
       return {
         ...base,
         fromAlpha: inv,
-        fromDx: -stageW * 0.08 * p,
+        fromDx: -stageW * 0.1 * p,
+        fromBlurPx: p * 6,
         toAlpha: p,
-        toDx: stageW * 0.08 * inv,
-        toBlurPx: inv * 5,
+        toDx: stageW * 0.1 * inv,
+        toScale: 0.96 + 0.04 * p,
+        toBlurPx: inv * 10,
       };
     case 'push-left':
     case 'whip-pan':
       return {
         ...base,
         fromDx: -stageW * p,
+        fromScale: 1 - 0.04 * midPeak,
+        fromBlurPx: midPeak * (transition === 'whip-pan' ? 14 : 6),
         toDx: stageW * inv,
-        toBlurPx: transition === 'whip-pan' ? Math.sin(p * Math.PI) * 10 : 0,
+        toScale: 1 - 0.04 * midPeak,
+        toBlurPx: midPeak * (transition === 'whip-pan' ? 16 : 7),
       };
     case 'push-right':
-      return { ...base, fromDx: stageW * p, toDx: -stageW * inv };
+      return {
+        ...base,
+        fromDx: stageW * p,
+        fromScale: 1 - 0.04 * midPeak,
+        fromBlurPx: midPeak * 6,
+        toDx: -stageW * inv,
+        toScale: 1 - 0.04 * midPeak,
+        toBlurPx: midPeak * 7,
+      };
     case 'push-up':
-      return { ...base, fromDy: -stageH * p, toDy: stageH * inv };
+      return {
+        ...base,
+        fromDy: -stageH * p,
+        fromScale: 1 - 0.04 * midPeak,
+        fromBlurPx: midPeak * 6,
+        toDy: stageH * inv,
+        toScale: 1 - 0.04 * midPeak,
+        toBlurPx: midPeak * 7,
+      };
     case 'push-down':
-      return { ...base, fromDy: stageH * p, toDy: -stageH * inv };
+      return {
+        ...base,
+        fromDy: stageH * p,
+        fromScale: 1 - 0.04 * midPeak,
+        fromBlurPx: midPeak * 6,
+        toDy: -stageH * inv,
+        toScale: 1 - 0.04 * midPeak,
+        toBlurPx: midPeak * 7,
+      };
     case 'uncover':
-      return { ...base, fromDy: -stageH * p, toAlpha: 1 };
+      return {
+        ...base,
+        fromDy: -stageH * p,
+        fromBlurPx: p * 5,
+        toAlpha: 1,
+        toScale: 0.96 + 0.04 * p,
+        toBlurPx: inv * 4,
+      };
     case 'wipe-left':
     case 'wipe-diagonal':
     case 'blinds-sweep':
-      return { ...base, clipMode: 'wipe-left', toClipProgress: p };
+      return {
+        ...base,
+        fromAlpha: 1,
+        toScale: 1.03 - 0.03 * p,
+        toBlurPx: inv * 4,
+        clipMode: 'wipe-left',
+        toClipProgress: p,
+      };
     case 'curtain-split':
     case 'cinema-iris':
     case 'diamond-bloom':
     case 'doorway-open':
-      return { ...base, clipMode: 'curtain-split', toClipProgress: p };
+      return {
+        ...base,
+        fromAlpha: inv * 0.9 + 0.1,
+        fromScale: 1 - 0.04 * p,
+        toScale: (transition === 'doorway-open' ? 0.86 : 1.08) + (transition === 'doorway-open' ? 0.14 : -0.08) * p,
+        toBlurPx: inv * 6,
+        clipMode: 'curtain-split',
+        toClipProgress: p,
+      };
     case 'prism-fold':
       return {
         ...base,
         fromAlpha: inv,
-        fromScale: 1 + 0.05 * p,
-        fromBlurPx: p * 6,
-        toAlpha: Math.min(1, p * 1.15),
-        toScale: 1.08 - 0.08 * p,
-        toBlurPx: inv * 8,
+        fromScale: 1 + 0.06 * p,
+        fromBlurPx: p * 8,
+        toAlpha: clamp01(p * 1.18),
+        toScale: 1.1 - 0.1 * p,
+        toBlurPx: inv * 10,
         clipMode: 'curtain-split',
         toClipProgress: p,
       };
@@ -764,20 +1047,22 @@ export function evaluateSlideTransitionState(
       return {
         ...base,
         fromAlpha: inv,
-        fromScale: 1 + (transition === 'zoom-through' ? 0.22 : 0.08) * p,
-        toAlpha: p,
-        toScale: (transition === 'zoom-through' ? 0.78 : 0.9) + (transition === 'zoom-through' ? 0.22 : 0.1) * p,
+        fromScale: 1 + (transition === 'zoom-through' ? 0.3 : 0.12) * p,
+        fromBlurPx: p * 9,
+        toAlpha: clamp01(p * 1.15),
+        toScale: (transition === 'zoom-through' ? 1.38 : 0.78) + (transition === 'zoom-through' ? -0.38 : 0.22) * p,
+        toBlurPx: inv * 10,
       };
     case 'blur-morph':
     case 'depth-focus':
       return {
         ...base,
         fromAlpha: inv,
-        fromBlurPx: p * 10,
-        fromScale: 1.03 * p + 1 * inv,
+        fromBlurPx: p * 16,
+        fromScale: 1 + 0.08 * p,
         toAlpha: p,
-        toBlurPx: inv * 10,
-        toScale: 0.97 + 0.03 * p,
+        toBlurPx: inv * 16,
+        toScale: 0.9 + 0.1 * p,
       };
     case 'cube-spin':
     case 'card-flip':
@@ -785,18 +1070,24 @@ export function evaluateSlideTransitionState(
       return {
         ...base,
         fromAlpha: p < 0.5 ? 1 : 0,
-        fromScale: Math.max(0.05, 1 - p * 2),
+        fromScale: Math.max(0.08, 1 - p * 1.9),
+        fromBlurPx: p < 0.5 ? p * 8 : 0,
         toAlpha: p >= 0.5 ? 1 : 0,
-        toScale: Math.max(0.05, (p - 0.5) * 2),
+        toScale: Math.max(0.08, (p - 0.5) * 2),
+        toBlurPx: p >= 0.5 ? (1 - p) * 8 : 0,
       };
     case 'flip-vertical':
     case 'page-curl':
       return {
         ...base,
         fromAlpha: inv,
-        fromDy: -stageH * 0.25 * p,
+        fromDy: -stageH * 0.28 * p,
+        fromScale: 1 - 0.06 * p,
+        fromBlurPx: p * 5,
         toAlpha: p,
-        toDy: stageH * 0.18 * inv,
+        toDy: stageH * 0.22 * inv,
+        toScale: 0.94 + 0.06 * p,
+        toBlurPx: inv * 6,
       };
     default:
       return { ...base, fromAlpha: 1, toAlpha: p };
