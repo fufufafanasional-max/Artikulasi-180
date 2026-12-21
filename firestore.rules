@@ -1,0 +1,349 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Hardened Global Primitives
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isCourseOwner(courseId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/courses/$(courseId))
+        && get(/databases/$(database)/documents/courses/$(courseId)).data.ownerId == request.auth.uid;
+    }
+
+    function isCourseEditor(courseId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/courses/$(courseId))
+        && exists(/databases/$(database)/documents/courses/$(courseId)/members/$(request.auth.uid))
+        && get(/databases/$(database)/documents/courses/$(courseId)/members/$(request.auth.uid)).data.role == 'editor';
+    }
+
+    function isCourseMember(courseId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/courses/$(courseId))
+        && exists(/databases/$(database)/documents/courses/$(courseId)/members/$(request.auth.uid));
+    }
+
+    function isReviewShareOwner(shareId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/reviewShares/$(shareId))
+        && get(/databases/$(database)/documents/reviewShares/$(shareId)).data.ownerId == request.auth.uid;
+    }
+
+    // =========================================================================
+    // Validation Blueprints (Anti-Update-Gap)
+    // =========================================================================
+    function isValidCourse(data) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'subtitle', 'authorName', 'roomCode',
+          'slidesCount', 'payload', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'subtitle', 'authorName', 'roomCode',
+          'slidesCount', 'payload', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.subtitle is string && data.subtitle.size() <= 300
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120
+        && data.roomCode is string && data.roomCode.size() >= 3 && data.roomCode.size() <= 32
+        && data.roomCode.matches('^[A-Z0-9\\-]+$')
+        && data.slidesCount is number && data.slidesCount >= 0 && data.slidesCount <= 200
+        && data.payload is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCollaborator(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'addedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'role', 'addedBy', 'createdAt'])
+        && data.uid is string && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role is string && data.role in ['editor', 'viewer']
+        && data.addedBy is string && isValidId(data.addedBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidLearnerSession(data) {
+      return data.keys().hasAll([
+          'ownerId', 'learnerName', 'department', 'progressPercent',
+          'slidesViewed', 'totalSlides', 'quizScore', 'passed',
+          'status', 'timeSpentSeconds', 'standard', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'learnerName', 'department', 'progressPercent',
+          'slidesViewed', 'totalSlides', 'quizScore', 'passed',
+          'status', 'timeSpentSeconds', 'standard', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.learnerName is string && data.learnerName.size() >= 1 && data.learnerName.size() <= 100
+        && data.department is string && data.department.size() <= 80
+        && data.progressPercent is number && data.progressPercent >= 0 && data.progressPercent <= 100
+        && data.slidesViewed is number && data.slidesViewed >= 0 && data.slidesViewed <= 500
+        && data.totalSlides is number && data.totalSlides >= 1 && data.totalSlides <= 500
+        && data.quizScore is number && data.quizScore >= 0 && data.quizScore <= 100
+        && data.passed is bool
+        && data.status is string && data.status in ['in-progress', 'completed', 'passed', 'failed']
+        && data.timeSpentSeconds is number && data.timeSpentSeconds >= 0 && data.timeSpentSeconds <= 86400
+        && data.standard is string && data.standard in ['SCORM 1.2', 'xAPI', 'HTML5']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReviewShare(data) {
+      return data.keys().hasAll([
+          'ownerId', 'courseId', 'title', 'authorName',
+          'slidesCount', 'payload', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'courseId', 'title', 'authorName',
+          'slidesCount', 'payload', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.courseId is string && isValidId(data.courseId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120
+        && data.slidesCount is number && data.slidesCount >= 1 && data.slidesCount <= 200
+        && data.payload is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReviewPin(data) {
+      return data.keys().hasAll([
+          'shareId', 'slideId', 'xPercent', 'yPercent',
+          'author', 'comment', 'resolved', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'shareId', 'slideId', 'xPercent', 'yPercent',
+          'author', 'comment', 'resolved', 'createdAt', 'updatedAt'
+        ])
+        && data.shareId is string && isValidId(data.shareId)
+        && data.slideId is string && isValidId(data.slideId)
+        && data.xPercent is number && data.xPercent >= 0 && data.xPercent <= 100
+        && data.yPercent is number && data.yPercent >= 0 && data.yPercent <= 100
+        && data.author is string && data.author.size() >= 1 && data.author.size() <= 80
+        && data.comment is string && data.comment.size() >= 1 && data.comment.size() <= 1000
+        && data.resolved is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection: /courses/{courseId}
+    // =========================================================================
+    match /courses/{courseId} {
+      allow get: if isSignedIn() && isValidId(courseId) && (
+        existing().ownerId == request.auth.uid || isCourseMember(courseId)
+      );
+
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerified()
+        && isValidId(courseId)
+        && isValidCourse(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(courseId)
+        && isValidCourse(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'subtitle', 'authorName', 'roomCode', 'slidesCount', 'payload', 'updatedAt'
+            ])
+          ) || (
+            isCourseEditor(courseId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'slidesCount', 'payload', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerified()
+        && isValidId(courseId)
+        && existing().ownerId == request.auth.uid;
+
+      // =======================================================================
+      // Subcollection: /courses/{courseId}/members/{memberUid}
+      // =======================================================================
+      match /members/{memberUid} {
+        allow get: if isSignedIn() && isValidId(courseId) && isValidId(memberUid) && (
+          memberUid == request.auth.uid || isCourseOwner(courseId)
+        );
+
+        allow list: if isSignedIn() && isCourseOwner(courseId);
+
+        allow create: if isVerified()
+          && isValidId(courseId)
+          && isValidId(memberUid)
+          && isValidCollaborator(incoming())
+          && incoming().uid == memberUid
+          && incoming().addedBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && isCourseOwner(courseId);
+
+        allow update: if isVerified()
+          && isValidId(courseId)
+          && isValidId(memberUid)
+          && isValidCollaborator(incoming())
+          && incoming().uid == existing().uid
+          && incoming().addedBy == existing().addedBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName'])
+          && isCourseOwner(courseId);
+
+        allow delete: if isVerified()
+          && isValidId(courseId)
+          && isValidId(memberUid)
+          && isCourseOwner(courseId);
+      }
+
+      // =======================================================================
+      // Subcollection: /courses/{courseId}/learnerSessions/{sessionId}
+      // =======================================================================
+      match /learnerSessions/{sessionId} {
+        allow get: if isSignedIn() && isValidId(courseId) && isValidId(sessionId) && (
+          existing().ownerId == request.auth.uid || isCourseOwner(courseId)
+        );
+
+        allow list: if isSignedIn() && (
+          resource.data.ownerId == request.auth.uid || isCourseOwner(courseId)
+        );
+
+        allow create: if isVerified()
+          && isValidId(courseId)
+          && isValidId(sessionId)
+          && isValidLearnerSession(incoming())
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/courses/$(courseId));
+
+        allow update: if isVerified()
+          && isValidId(courseId)
+          && isValidId(sessionId)
+          && isValidLearnerSession(incoming())
+          && existing().status != 'passed'
+          && existing().status != 'completed'
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && existing().ownerId == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'progressPercent', 'slidesViewed', 'quizScore', 'passed', 'status', 'timeSpentSeconds', 'updatedAt'
+          ]);
+
+        allow delete: if isVerified()
+          && isValidId(courseId)
+          && isValidId(sessionId)
+          && isCourseOwner(courseId);
+      }
+    }
+
+    // =========================================================================
+    // Collection: /reviewShares/{shareId} (Cross-Device Review Links)
+    // =========================================================================
+    match /reviewShares/{shareId} {
+      // Single-document lookup by unguessable shareId so external reviewers can open the link;
+      // list is strictly owner-scoped to prevent enumeration.
+      allow get: if isValidId(shareId);
+
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerified()
+        && isValidId(shareId)
+        && isValidReviewShare(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(shareId)
+        && isValidReviewShare(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().courseId == existing().courseId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'authorName', 'slidesCount', 'payload', 'updatedAt'
+        ]);
+
+      allow delete: if isVerified()
+        && isValidId(shareId)
+        && existing().ownerId == request.auth.uid;
+
+      // =======================================================================
+      // Subcollection: /reviewShares/{shareId}/pins/{pinId}
+      // =======================================================================
+      match /pins/{pinId} {
+        allow get: if isValidId(shareId)
+          && isValidId(pinId)
+          && exists(/databases/$(database)/documents/reviewShares/$(shareId));
+
+        allow list: if isValidId(shareId)
+          && resource.data.shareId == shareId
+          && exists(/databases/$(database)/documents/reviewShares/$(shareId));
+
+        allow create: if isValidId(shareId)
+          && isValidId(pinId)
+          && isValidReviewPin(incoming())
+          && incoming().shareId == shareId
+          && incoming().resolved == false
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/reviewShares/$(shareId));
+
+        allow update: if isValidId(shareId)
+          && isValidId(pinId)
+          && isValidReviewPin(incoming())
+          && incoming().shareId == existing().shareId
+          && incoming().slideId == existing().slideId
+          && incoming().xPercent == existing().xPercent
+          && incoming().yPercent == existing().yPercent
+          && incoming().author == existing().author
+          && incoming().comment == existing().comment
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['resolved', 'updatedAt'])
+          && exists(/databases/$(database)/documents/reviewShares/$(shareId));
+
+        allow delete: if isVerified()
+          && isValidId(shareId)
+          && isValidId(pinId)
+          && isReviewShareOwner(shareId);
+      }
+    }
+  }
+}

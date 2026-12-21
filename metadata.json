@@ -1,0 +1,6 @@
+{
+  "name": "Artikulasi 360",
+  "description": "Studio authoring e-learning interaktif bergaya Articulate Storyline 360 dengan drag-and-drop course builder, kuis interaktif, ekspor SCORM 1.2 / xAPI / HTML5, import PPTX, analitik waktu nyata, kolaborasi multi-user, dan analisis video AI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

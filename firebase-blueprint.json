@@ -1,0 +1,293 @@
+{
+  "entities": {
+    "CourseProject": {
+      "title": "CourseProject",
+      "description": "An interactive e-learning authoring course with scenes, slides, layers, triggers, and quizzes.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "roomCode": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "slidesCount": {
+          "type": "number"
+        },
+        "payload": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "subtitle",
+        "authorName",
+        "roomCode",
+        "slidesCount",
+        "payload",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CourseCollaborator": {
+      "title": "CourseCollaborator",
+      "description": "Authorized team collaborator on a specific course project.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["editor", "viewer"]
+        },
+        "addedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "role", "addedBy", "createdAt"]
+    },
+    "LearnerSessionRecord": {
+      "title": "LearnerSessionRecord",
+      "description": "Non-PII learner progress and quiz outcome record for real-time course analytics.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "learnerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "department": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "progressPercent": {
+          "type": "number"
+        },
+        "slidesViewed": {
+          "type": "number"
+        },
+        "totalSlides": {
+          "type": "number"
+        },
+        "quizScore": {
+          "type": "number"
+        },
+        "passed": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["in-progress", "completed", "passed", "failed"]
+        },
+        "timeSpentSeconds": {
+          "type": "number"
+        },
+        "standard": {
+          "type": "string",
+          "enum": ["SCORM 1.2", "xAPI", "HTML5"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "learnerName",
+        "department",
+        "progressPercent",
+        "slidesViewed",
+        "totalSlides",
+        "quizScore",
+        "passed",
+        "status",
+        "timeSpentSeconds",
+        "standard",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReviewShare": {
+      "title": "ReviewShare",
+      "description": "Published read-only course snapshot accessible via an unguessable cross-device Review Link.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "courseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "slidesCount": {
+          "type": "number"
+        },
+        "payload": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "courseId",
+        "title",
+        "authorName",
+        "slidesCount",
+        "payload",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReviewPinRecord": {
+      "title": "ReviewPinRecord",
+      "description": "Reviewer feedback pin pinned onto a specific slide of a published ReviewShare.",
+      "type": "object",
+      "properties": {
+        "shareId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "slideId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "xPercent": {
+          "type": "number"
+        },
+        "yPercent": {
+          "type": "number"
+        },
+        "author": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "comment": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "resolved": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "shareId",
+        "slideId",
+        "xPercent",
+        "yPercent",
+        "author",
+        "comment",
+        "resolved",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/courses/{courseId}": {
+      "schema": { "$ref": "#/entities/CourseProject" },
+      "description": "Stores e-learning course projects owned by authenticated instructors."
+    },
+    "/courses/{courseId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/CourseCollaborator" },
+      "description": "Stores authorized team editors and viewers for a parent course."
+    },
+    "/courses/{courseId}/learnerSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/LearnerSessionRecord" },
+      "description": "Stores learner completion and quiz score analytics scoped to a parent course."
+    },
+    "/reviewShares/{shareId}": {
+      "schema": { "$ref": "#/entities/ReviewShare" },
+      "description": "Stores published course snapshots shared via cross-device Review Links."
+    },
+    "/reviewShares/{shareId}/pins/{pinId}": {
+      "schema": { "$ref": "#/entities/ReviewPinRecord" },
+      "description": "Stores reviewer comments and pin coordinates attached to a published ReviewShare."
+    }
+  }
+}
