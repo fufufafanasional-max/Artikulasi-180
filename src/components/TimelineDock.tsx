@@ -25,9 +25,16 @@ import {
   Music,
   Layers,
   AudioLines,
+  Subtitles,
+  Trash2,
+  Loader2,
+  Upload,
 } from 'lucide-react';
 import {
   CanvasElement,
+  CaptionAnimationStyle,
+  CaptionCue,
+  CaptionVisualStyle,
   ElementStateName,
   Slide,
   SlideAudio,
@@ -54,6 +61,17 @@ import {
   generateDeterministicFallbackPeaks,
   sortCuePoints,
 } from '../utils/studioProTools';
+import { getAudioTrackBadge } from '../utils/audioTrackHelpers';
+import { parseVttCaptions } from '../utils/storylineFeatures';
+import {
+  alignTranscriptToSpeechSegments,
+  CAPTION_ANIMATION_OPTIONS,
+  CAPTION_VISUAL_STYLE_OPTIONS,
+  DEFAULT_CAPTION_VISUAL_STYLE,
+  detectSpeechSegmentsFromAudioSrc,
+  normalizeAndBalanceCaptionCues,
+  shiftCaptionCuesByOffset,
+} from '../utils/subtitleEngine';
 
 interface TimelineDockProps {
   slide: Slide;
@@ -88,6 +106,7 @@ interface TimelineDockProps {
   onChangeHeightPx?: (nextHeight: number) => void;
   onUpdateSlideDuration?: (nextSeconds: number) => void;
   onUpdateLayerDuration?: (layerId: string, nextSeconds: number) => void;
+  focusSubtitleNonce?: number;
 }
 
 const STATE_LIST: { id: ElementStateName; label: string }[] = [
@@ -139,8 +158,11 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
   onChangeHeightPx,
   onUpdateSlideDuration,
   onUpdateLayerDuration,
+  focusSubtitleNonce = 0,
 }) => {
-  const [dockTab, setDockTab] = useState<'timeline' | 'states' | 'notes'>('timeline');
+  const [dockTab, setDockTab] = useState<'timeline' | 'states' | 'notes' | 'subtitles'>('timeline');
+  const [isSyncingSubtitles, setIsSyncingSubtitles] = useState(false);
+  const subtitleVttInputRef = useRef<HTMLInputElement | null>(null);
   const [renamingElId, setRenamingElId] = useState<string | null>(null);
   const [renamingValue, setRenamingValue] = useState('');
   const [activeTrackDrag, setActiveTrackDrag] = useState<ActiveTrackDrag | null>(null);
@@ -151,6 +173,17 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
   const [activeCueMenuId, setActiveCueMenuId] = useState<string | null>(null);
   const [sfxPickerOpen, setSfxPickerOpen] = useState(false);
   const [activeSfxCueId, setActiveSfxCueId] = useState<string | null>(null);
+  useEffect(() => {
+    if (focusSubtitleNonce > 0) {
+      setDockTab('subtitles');
+      if (isCollapsed && onToggleCollapsed) {
+        onToggleCollapsed();
+      }
+      if (heightPx < 250 && onChangeHeightPx) {
+        onChangeHeightPx(260);
+      }
+    }
+  }, [focusSubtitleNonce]);
   const isCustomLayerTarget = activeLayer.kind !== 'base';
   const totalSec = isCustomLayerTarget
     ? Math.max(5, Math.round(activeLayer.duration || slide.duration || 10))
@@ -795,7 +828,17 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
   }, [slide.id, activeLayer.id, targetAudio?.id]);
 
   // Multi-track overlapping playback for all `el.type === 'audio'` objects on activeLayer!
-  const objectAudiosRef = useRef<Map<string, { src: string; audio: HTMLAudioElement }>>(new Map());
+  const objectAudiosRef = useRef<
+    Map<
+      string,
+      {
+        src: string;
+        audio: HTMLAudioElement;
+        playPending: boolean;
+        pendingSeek: number | null;
+      }
+    >
+  >(new Map());
 
   useEffect(() => {
     const map = objectAudiosRef.current;
@@ -814,7 +857,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
     // Create/sync audio players
     for (const el of audioElements) {
       const safe = sanitizeSafeAudioSrc(el.src);
-      if (!safe || el.hidden) {
+      if (!safe || el.hidden || el.audioAutostart === false) {
         const prev = map.get(el.id);
         if (prev) {
           prev.audio.pause();
@@ -830,7 +873,23 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
         }
         const a = new Audio(safe);
         a.preload = 'auto';
-        entry = { src: safe, audio: a };
+        const createdEntry = {
+          src: safe,
+          audio: a,
+          playPending: false,
+          pendingSeek: null as number | null,
+        };
+        a.addEventListener('loadedmetadata', () => {
+          if (createdEntry.pendingSeek !== null && Number.isFinite(a.duration) && a.duration > 0) {
+            try {
+              a.currentTime = Math.min(createdEntry.pendingSeek, Math.max(0, a.duration - 0.05));
+            } catch {
+              // ignore seek failure
+            }
+            createdEntry.pendingSeek = null;
+          }
+        });
+        entry = createdEntry;
         map.set(el.id, entry);
       }
       const a = entry.audio;
@@ -838,29 +897,48 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
       a.loop = Boolean(el.audioLoop);
 
       const startSec = Math.max(0, el.startTime || 0);
-      const durSec = Math.max(0.5, el.duration || el.audioDurationSeconds || 5);
+      const rawDur = Math.max(0.5, el.audioDurationSeconds || el.duration || 5);
       const trimStart = Math.max(0, el.audioTrimStart ?? 0);
+      const trimEnd = Math.min(rawDur, Math.max(trimStart + 0.3, el.audioTrimEnd ?? rawDur));
+      const clipDur = Math.max(0.3, Math.min(el.duration || rawDur, trimEnd - trimStart));
       const localOffset = playheadTime - startSec;
-      const inWindow = localOffset >= -0.05 && (el.audioLoop || localOffset < durSec - 0.05);
+      const inWindow = localOffset >= -0.05 && (el.audioLoop || localOffset < clipDur - 0.04);
 
       if (isPlaying && inWindow) {
-        const targetTime = trimStart + Math.max(0, localOffset);
-        if (
-          Number.isFinite(a.duration) &&
-          a.duration > 0 &&
-          Math.abs(a.currentTime - Math.min(targetTime, a.duration - 0.05)) > 0.5
-        ) {
-          try {
-            a.currentTime = Math.min(targetTime, Math.max(0, a.duration - 0.05));
-          } catch {
-            // ignore seek before load
+        const clampedOffset = el.audioLoop
+          ? Math.max(0, localOffset) % Math.max(0.3, clipDur)
+          : Math.max(0, localOffset);
+        const targetTime = Math.min(trimEnd, trimStart + clampedOffset);
+
+        if (Number.isFinite(a.duration) && a.duration > 0) {
+          const safeTarget = Math.min(targetTime, Math.max(0, a.duration - 0.05));
+          if (Math.abs(a.currentTime - safeTarget) > 0.45) {
+            try {
+              a.currentTime = safeTarget;
+            } catch {
+              // ignore seek before load
+            }
           }
+        } else {
+          entry.pendingSeek = targetTime;
         }
-        if (a.paused) {
-          a.play().catch(() => {});
+
+        if (a.paused && !entry.playPending) {
+          entry.playPending = true;
+          const activeEntry = entry;
+          a.play()
+            .then(() => {
+              activeEntry.playPending = false;
+            })
+            .catch(() => {
+              activeEntry.playPending = false;
+            });
         }
-      } else if (!a.paused) {
-        a.pause();
+      } else {
+        entry.playPending = false;
+        if (!a.paused) {
+          a.pause();
+        }
       }
     }
   }, [isPlaying, playheadTime, activeLayer.elements, slide.id, activeLayer.id]);
@@ -993,16 +1071,86 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
     window.addEventListener('pointerup', onUp);
   };
 
-  const selectDockTab = (tab: 'timeline' | 'states' | 'notes') => {
+  const selectDockTab = (tab: 'timeline' | 'states' | 'notes' | 'subtitles') => {
     setDockTab(tab);
     if (isCollapsed && onToggleCollapsed) {
       onToggleCollapsed();
     }
+    if (tab === 'subtitles' && heightPx < 245 && onChangeHeightPx) {
+      onChangeHeightPx(260);
+    }
   };
+
+  const activeDockAudio = isCustomLayerTarget ? activeLayer.audio : slide.audio;
+  const applyDockAudioUpdate = (nextAudio: SlideAudio | undefined) => {
+    if (isCustomLayerTarget) {
+      onUpdateLayerAudio?.(activeLayer.id, nextAudio);
+    } else {
+      onUpdateSlideAudio?.(nextAudio);
+    }
+  };
+  const updateDockCaptions = (nextCaptions: CaptionCue[]) => {
+    if (!activeDockAudio) return;
+    applyDockAudioUpdate({ ...activeDockAudio, captions: nextCaptions });
+  };
+  const handleDockImportVtt = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !activeDockAudio) return;
+    const raw = await file.text();
+    const parsed = parseVttCaptions(raw);
+    if (parsed.length > 0) {
+      updateDockCaptions(parsed);
+    }
+  };
+  const handleDockVoiceSyncCaptions = async () => {
+    if (!activeDockAudio || isSyncingSubtitles) return;
+    setIsSyncingSubtitles(true);
+    try {
+      const sourceText =
+        (activeDockAudio.transcript && activeDockAudio.transcript.trim()) ||
+        (activeDockAudio.captions && activeDockAudio.captions.length > 0
+          ? activeDockAudio.captions.map((c) => c.text).join(' ')
+          : '') ||
+        (!isCustomLayerTarget ? slide.notes.trim() : '');
+      const dur = Math.max(2, activeDockAudio.durationSeconds || totalSec || 10);
+      if (!sourceText) {
+        updateDockCaptions([
+          {
+            id: `cc-${Date.now().toString(36)}`,
+            startSec: 0,
+            endSec: Number(Math.min(dur, 3).toFixed(2)),
+            text: 'Tulis teks subtitle di sini...',
+          },
+        ]);
+        return;
+      }
+      const segments = activeDockAudio.src
+        ? await detectSpeechSegmentsFromAudioSrc(activeDockAudio.src, dur).catch(() => [])
+        : [];
+      const synced =
+        segments.length > 0
+          ? alignTranscriptToSpeechSegments(sourceText, dur, segments)
+          : normalizeAndBalanceCaptionCues(
+              [
+                {
+                  startSec: 0,
+                  endSec: dur,
+                  text: sourceText,
+                },
+              ],
+              dur
+            );
+      updateDockCaptions(synced);
+    } finally {
+      setIsSyncingSubtitles(false);
+    }
+  };
+  const activeSubtitleCount = activeDockAudio?.captions?.length ?? 0;
 
   return (
     <section
-      aria-label="Timeline, States, dan Notes"
+      aria-label="Timeline, States, Notes, dan Subtitle"
       style={{ height: isCollapsed ? 40 : heightPx }}
       className="glass-panel rounded-xl flex flex-col shrink-0 select-none relative overflow-hidden"
     >
@@ -1057,6 +1205,24 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
             >
               <FileText className="w-3 h-3 text-slate-500" />
               <span>Notes</span>
+            </button>
+            <button
+              type="button"
+              data-testid="dock-tab-subtitles"
+              onClick={() => selectDockTab('subtitles')}
+              className={`flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md transition-all whitespace-nowrap shrink-0 ${
+                dockTab === 'subtitles' && !isCollapsed
+                  ? 'bg-white text-slate-900 font-semibold shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
+              }`}
+            >
+              <Subtitles className="w-3 h-3 text-sky-600" />
+              <span>Subtitle / CC</span>
+              {activeSubtitleCount > 0 && (
+                <span className="px-1 py-px rounded bg-sky-100 text-[#0284C7] text-[9.5px] font-mono font-bold tabular-nums">
+                  {activeSubtitleCount}
+                </span>
+              )}
             </button>
           </div>
           <span
@@ -1145,7 +1311,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
 
         {/* Right: Pinned Primary Transport, Timecode, Duration & Collapse (ALWAYS Visible) */}
         <div className="flex items-center gap-1.5 shrink-0 pl-1.5 border-l border-slate-300/80">
-          {dockTab === 'timeline' && (
+          {(dockTab === 'timeline' || dockTab === 'subtitles') && (
             <>
               <button
                 type="button"
@@ -1426,12 +1592,15 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
 
           {/* Element Timing Tracks */}
           <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
-            {activeLayer.elements.length === 0 ? (
+            {activeLayer.elements.filter((e) => e.type !== 'audio').length === 0 &&
+            !targetAudio?.src &&
+            activeLayer.elements.filter((e) => e.type === 'audio').length === 0 ? (
               <div className="h-full flex items-center justify-center text-xs text-slate-500 px-3 text-center">
                 Belum ada objek di layer ini. Tambahkan teks, tombol, atau hotspot dari ribbon Insert.
               </div>
             ) : (
               activeLayer.elements.map((el, rowIdx) => {
+                if (el.type === 'audio') return null;
                 const isSelected = el.id === selectedElementId;
                 const effectiveStart = getEffectiveStartSec(el);
                 const effectiveDur = getEffectiveDurationSec(el, effectiveStart);
@@ -1522,9 +1691,6 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                           {el.groupId && (
                             <Group className="w-3 h-3 text-violet-600 shrink-0" />
                           )}
-                          {el.type === 'audio' && (
-                            <Volume2 className="w-3 h-3 text-emerald-600 shrink-0" />
-                          )}
                           {el.soundEffect?.sfxId && (
                             <AudioLines
                               className="w-3 h-3 text-violet-500 shrink-0"
@@ -1535,24 +1701,6 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                         </button>
                       )}
                       <div className="flex items-center gap-0.5 shrink-0">
-                        {el.type === 'audio' && (
-                          <button
-                            type="button"
-                            onClick={() => onUpdateElement(el.id, { audioMuted: !el.audioMuted })}
-                            aria-label={el.audioMuted ? `Aktifkan ${el.name}` : `Bisukan ${el.name}`}
-                            className={`p-1 ${
-                              el.audioMuted
-                                ? 'text-red-500'
-                                : 'text-emerald-600 hover:text-emerald-800'
-                            }`}
-                          >
-                            {el.audioMuted ? (
-                              <VolumeX className="w-3 h-3" />
-                            ) : (
-                              <Volume2 className="w-3 h-3" />
-                            )}
-                          </button>
-                        )}
                         <button
                           type="button"
                           onClick={() => onUpdateElement(el.id, { hidden: !el.hidden })}
@@ -1601,32 +1749,11 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                               ? 'cursor-grabbing ring-2 ring-amber-400 shadow-sm z-10'
                               : 'cursor-grab'
                           } ${
-                            el.type === 'audio'
-                              ? isSelected
-                                ? 'bg-emerald-600 text-white'
-                                : 'bg-emerald-100 text-emerald-950 border border-emerald-400'
-                              : isSelected
+                            isSelected
                               ? 'bg-[#0284C7] text-white'
                               : 'bg-sky-200/90 text-sky-950 border border-sky-300'
                           }`}
                         >
-                          {/* Subtle audio waveform backdrop for multi-track audio objects */}
-                          {el.type === 'audio' && (
-                            <div
-                              aria-hidden="true"
-                              className="absolute inset-0 flex items-center gap-[2px] px-3 opacity-30 pointer-events-none"
-                            >
-                              {generateDeterministicFallbackPeaks(el.id, 32).map((pk, pi) => (
-                                <span
-                                  key={pi}
-                                  style={{ height: `${Math.max(20, Math.round(pk * 90))}%` }}
-                                  className={`flex-1 rounded-full ${
-                                    isSelected ? 'bg-white' : 'bg-emerald-600'
-                                  }`}
-                                />
-                              ))}
-                            </div>
-                          )}
                           {/* LEFT Edge Resize Handle (Adjust Start Time while keeping End Time pinned) */}
                           {!el.locked && (
                             <div
@@ -1653,17 +1780,11 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                             {endSec < totalSec - 0.2 ? `–${endSec.toFixed(1)}s` : ''}
                           </span>
                           <span className="truncate opacity-80 hidden sm:inline pointer-events-none relative z-10">
-                            {el.type === 'audio'
-                              ? el.audioMuted
-                                ? 'Bisu'
-                                : el.audioSourceType === 'ai'
-                                ? 'AI Voice'
-                                : 'Audio'
-                              : `${el.animation.entrance}${
-                                  el.animation.exit && el.animation.exit !== 'none'
-                                    ? ` → ${el.animation.exit}`
-                                    : ''
-                                }`}
+                            {`${el.animation.entrance}${
+                              el.animation.exit && el.animation.exit !== 'none'
+                                ? ` → ${el.animation.exit}`
+                                : ''
+                            }`}
                           </span>
 
                           {/* RIGHT Edge Resize Handle (Adjust End Time / Duration while keeping Start Time pinned) */}
@@ -1890,12 +2011,17 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                       <button
                         type="button"
                         onClick={() => onOpenAudioPanel?.()}
-                        title="Klik untuk edit suara, volume, kecepatan, atau subtitle di panel kanan"
+                        title="Klik untuk edit Audio #1 Utama di panel kanan"
                         className="min-w-0 flex-1 text-left"
                       >
-                        <div className="text-[11px] text-emerald-950 truncate font-semibold leading-tight hover:text-[#0078B8]">
-                          {isCustomLayerTarget ? `[${activeLayer.name}] ` : ''}
-                          {targetAudio.name}
+                        <div className="flex items-center gap-1 min-w-0">
+                          <span className="px-1 py-0.2 rounded bg-emerald-600 text-white text-[9px] font-bold shrink-0">
+                            #1
+                          </span>
+                          <span className="text-[11px] text-emerald-950 truncate font-semibold leading-tight hover:text-[#0078B8]">
+                            {isCustomLayerTarget ? `[${activeLayer.name}] ` : ''}
+                            {targetAudio.name}
+                          </span>
                         </div>
                         <div className="text-[9px] font-mono text-emerald-700 tabular-nums truncate">
                           {audioStartSec.toFixed(1)}s–{(audioStartSec + audioClipDur).toFixed(1)}s ·{' '}
@@ -2058,10 +2184,208 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                 </button>
               </div>
             ) : null}
+            {/* Stacked Multi-Voice Audio Tracks (#2, #3, #4...) Directly Underneath Audio #1 Utama */}
+            {activeLayer.elements
+              .filter((e) => e.type === 'audio' && Boolean(e.src))
+              .map((el, audioObjIdx) => {
+                const trackIndex = (targetAudio && safeAudioSrc ? 1 : 0) + audioObjIdx;
+                const badge = getAudioTrackBadge(trackIndex, trackIndex === 0);
+                const isSelected = el.id === selectedElementId;
+                const effectiveStart = getEffectiveStartSec(el);
+                const effectiveDur = Math.max(
+                  0.4,
+                  el.duration || el.audioDurationSeconds || 5
+                );
+                const endSec = Number(
+                  Math.min(totalSec, effectiveStart + effectiveDur).toFixed(1)
+                );
+                const leftPct = Math.min(95, (effectiveStart / totalSec) * 100);
+                const widthPct = Math.max(
+                  6,
+                  Math.min(100 - leftPct, (effectiveDur / totalSec) * 100)
+                );
+                const isBarActive = activeTrackDrag?.elId === el.id;
+                const playedRatio =
+                  effectiveDur > 0
+                    ? Math.max(0, Math.min(1, (playheadTime - effectiveStart) / effectiveDur))
+                    : 0;
+                const peaks = generateDeterministicFallbackPeaks(el.id, 44);
+
+                return (
+                  <div
+                    key={el.id}
+                    data-testid={`timeline-audio-object-row-${el.id}`}
+                    className={`h-9 flex items-center border-t ${badge.rowBorderClass} ${
+                      isSelected ? badge.rowActiveBgClass : badge.rowBgClass
+                    }`}
+                  >
+                    <div className="w-36 sm:w-44 px-1.5 sm:px-2 flex items-center justify-between gap-1 border-r border-slate-200 shrink-0 h-full">
+                      <div className="flex items-center gap-1 min-w-0 flex-1">
+                        <button
+                          type="button"
+                          onClick={() => onUpdateElement(el.id, { audioMuted: !el.audioMuted })}
+                          title={el.audioMuted ? `Aktifkan Audio ${badge.numberLabel}` : `Bisukan Audio ${badge.numberLabel}`}
+                          aria-label={el.audioMuted ? `Aktifkan ${el.name}` : `Bisukan ${el.name}`}
+                          className="p-0.5 rounded hover:bg-white/70 shrink-0"
+                        >
+                          {el.audioMuted ? (
+                            <VolumeX className="w-3.5 h-3.5 text-red-500" />
+                          ) : (
+                            <Volume2 className="w-3.5 h-3.5" style={{ color: badge.accentHex }} />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelectElement(el.id);
+                            onOpenAudioPanel?.();
+                          }}
+                          title={`Audio ${badge.numberLabel}: ${el.name} — Klik untuk edit di panel kanan`}
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <div className="flex items-center gap-1 min-w-0">
+                            <span
+                              className={`px-1 py-0.2 rounded text-[9px] font-bold shrink-0 ${badge.badgeBgClass} ${badge.badgeTextClass}`}
+                            >
+                              {badge.numberLabel}
+                            </span>
+                            <span className="text-[11px] text-slate-900 truncate font-semibold leading-tight">
+                              {el.name}
+                            </span>
+                          </div>
+                          <div className="text-[9px] font-mono text-slate-600 tabular-nums truncate">
+                            {effectiveStart.toFixed(1)}s–{endSec.toFixed(1)}s ·{' '}
+                            {el.audioMuted
+                              ? 'Bisu'
+                              : `${Math.round(clampVolume(el.audioVolume ?? 0.9) * 100)}%`}
+                          </div>
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectElement(el.id);
+                          onOpenAudioPanel?.();
+                        }}
+                        title={`Edit Audio ${badge.numberLabel}`}
+                        aria-label={`Edit Audio ${badge.numberLabel}`}
+                        className="p-1 rounded text-slate-500 hover:text-slate-900 hover:bg-white/70 shrink-0"
+                      >
+                        <SlidersHorizontal className="w-3 h-3" />
+                      </button>
+                    </div>
+
+                    <div
+                      draggable={false}
+                      onDragStart={(e) => e.preventDefault()}
+                      className="flex-1 pr-7 sm:pr-8 h-full min-w-0 touch-none"
+                    >
+                      <div
+                        onPointerDown={(e) => {
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                          seekPlayheadAndAudio(ratio * totalSec);
+                        }}
+                        className="relative w-full h-full flex items-center"
+                      >
+                        <div
+                          data-timeline-bar={el.id}
+                          draggable={false}
+                          onDragStart={(e) => e.preventDefault()}
+                          style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            handleTrackBarPointerDown(e, el);
+                          }}
+                          title={`Audio ${badge.numberLabel} (${effectiveStart.toFixed(1)}s–${endSec.toFixed(1)}s) · Tarik untuk geser waktu mulai`}
+                          className={`group absolute h-7 rounded-xs border overflow-hidden flex items-center px-2.5 gap-[1px] transition-shadow ${
+                            el.locked
+                              ? 'cursor-not-allowed opacity-75'
+                              : isBarActive
+                              ? 'cursor-grabbing ring-2 ring-amber-400 shadow-sm z-10'
+                              : 'cursor-grab'
+                          } ${isSelected ? badge.barSelectedBgClass : badge.barBgClass} ${badge.barTextClass}`}
+                        >
+                          {!el.locked && (
+                            <div
+                              data-timeline-resize-start={el.id}
+                              draggable={false}
+                              onDragStart={(e) => e.preventDefault()}
+                              onPointerDown={(e) => handleTrackResizeStartPointerDown(e, el)}
+                              title="Tarik ujung KIRI untuk atur detik mulai"
+                              className="absolute top-0 left-0 bottom-0 w-2.5 cursor-ew-resize bg-black/25 hover:bg-amber-400 flex items-center justify-center z-10 transition-colors"
+                            >
+                              <span className="w-0.5 h-3 rounded-full bg-white/90 pointer-events-none" />
+                            </div>
+                          )}
+
+                          {peaks.map((pk, pi, arr) => {
+                            const barPos = (pi + 0.5) / Math.max(1, arr.length);
+                            const isPlayed = barPos <= playedRatio;
+                            return (
+                              <span
+                                key={pi}
+                                style={{ height: `${Math.round(Math.max(16, pk * 88))}%` }}
+                                className={`flex-1 rounded-[1px] pointer-events-none ${
+                                  isPlayed ? badge.wavePlayedClass : badge.waveClass
+                                }`}
+                              />
+                            );
+                          })}
+
+                          <span className="absolute left-3 top-0.5 text-[9px] font-mono text-white/95 bg-black/45 px-1 rounded pointer-events-none">
+                            {badge.numberLabel} · {effectiveStart.toFixed(1)}s–{endSec.toFixed(1)}s
+                          </span>
+
+                          {!el.locked && (
+                            <div
+                              data-timeline-resize-end={el.id}
+                              draggable={false}
+                              onDragStart={(e) => e.preventDefault()}
+                              onPointerDown={(e) => handleTrackResizeEndPointerDown(e, el)}
+                              title="Tarik ujung KANAN untuk atur durasi"
+                              className="absolute top-0 right-0 bottom-0 w-2.5 cursor-ew-resize bg-black/25 hover:bg-amber-400 flex items-center justify-center z-10 transition-colors"
+                            >
+                              <span className="w-0.5 h-3 rounded-full bg-white/90 pointer-events-none" />
+                            </div>
+                          )}
+                        </div>
+
+                        {cuePoints.map((cp) => (
+                          <div
+                            key={cp.id}
+                            style={{ left: `${(cp.timeSec / totalSec) * 100}%` }}
+                            className="absolute top-0 bottom-0 border-l-2 border-amber-400 pointer-events-none z-10"
+                          />
+                        ))}
+
+                        <div
+                          style={{ left: `${(playheadTime / totalSec) * 100}%` }}
+                          onPointerDown={handlePlayheadScrubStart}
+                          className="absolute top-0 bottom-0 -translate-x-1/2 w-3 cursor-ew-resize z-20 flex justify-center group"
+                        >
+                          <span
+                            className={`w-0.5 h-full transition-colors ${
+                              isScrubbingPlayhead
+                                ? 'bg-sky-400 w-[2px]'
+                                : 'bg-sky-500 group-hover:bg-sky-400 group-hover:w-[2px]'
+                            }`}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+
             {onAddAiVoiceBelow && (targetAudio?.src || activeLayer.elements.some((e) => e.type === 'audio')) && (
               <div className="h-8 flex items-center justify-between px-3 bg-emerald-50/40 border-t border-emerald-200/70 text-[10.5px]">
                 <span className="text-emerald-900/80 truncate">
-                  Ingin menambahkan suara AI / narasi tambahan di bawah track ini?
+                  Tambah suara AI / rekaman / file lagi (Audio #
+                  {(targetAudio?.src ? 1 : 0) +
+                    activeLayer.elements.filter((e) => e.type === 'audio' && Boolean(e.src)).length +
+                    1}
+                  ) tanpa menimpa suara sebelumnya
                 </span>
                 <button
                   type="button"
@@ -2070,7 +2394,13 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-semibold shrink-0 transition-colors"
                 >
                   <Plus className="w-3 h-3" />
-                  <span>Tambah Suara AI di Bawah</span>
+                  <span>
+                    Tambah Audio #
+                    {(targetAudio?.src ? 1 : 0) +
+                      activeLayer.elements.filter((e) => e.type === 'audio' && Boolean(e.src))
+                        .length +
+                      1}
+                  </span>
                 </button>
               </div>
             )}
@@ -2253,6 +2583,271 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
             placeholder="Tulis skrip narasi atau impor PowerPoint dengan Speaker Notes untuk slide ini..."
             className="flex-1 w-full rounded border border-slate-300 p-2.5 text-xs text-slate-800 resize-none focus:outline-none focus:border-sky-500"
           />
+        </div>
+      )}
+
+      {!isCollapsed && dockTab === 'subtitles' && (
+        <div
+          data-testid="wide-subtitle-editor"
+          className="flex-1 flex flex-col min-h-0 bg-white/80"
+        >
+          <input
+            ref={subtitleVttInputRef}
+            type="file"
+            accept=".vtt,.srt,text/vtt"
+            onChange={handleDockImportVtt}
+            className="hidden"
+            aria-label="Impor file subtitle VTT atau SRT"
+          />
+          {!activeDockAudio?.src ? (
+            <div className="flex-1 flex flex-col items-center justify-center gap-2.5 p-4 text-center">
+              <div className="w-9 h-9 rounded-xl bg-sky-50 border border-sky-200 text-[#0284C7] flex items-center justify-center">
+                <Subtitles className="w-4.5 h-4.5" />
+              </div>
+              <div className="max-w-md space-y-0.5">
+                <p className="text-xs font-semibold text-slate-800">
+                  Belum ada audio narasi pada {isCustomLayerTarget ? `Layer "${activeLayer.name}"` : `Slide ${slide.numberLabel}`}
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Tambahkan suara AI Voice atau unggah audio terlebih dahulu agar Anda bisa menyinkronkan dan mengedit subtitle secara luas di sini.
+                </p>
+              </div>
+              {onOpenAudioPanel && (
+                <button
+                  type="button"
+                  onClick={onOpenAudioPanel}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold shadow-2xs transition-colors"
+                >
+                  <Volume2 className="w-3.5 h-3.5" />
+                  <span>Tambah Audio Narasi / AI Voice</span>
+                </button>
+              )}
+            </div>
+          ) : (
+            <>
+              {/* Wide Top Controls Bar */}
+              <div className="px-3 py-2 border-b border-slate-200/80 bg-slate-50/90 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={isSyncingSubtitles}
+                    onClick={handleDockVoiceSyncCaptions}
+                    title="Sinkronkan tempo subtitle secara otomatis mengikuti gelombang suara audio"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-sky-50 hover:bg-sky-100 border border-sky-200 text-[#0078B8] text-[11px] font-semibold disabled:opacity-50 transition-colors"
+                  >
+                    {isSyncingSubtitles ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-3 h-3" />
+                    )}
+                    <span>{isSyncingSubtitles ? 'Menyinkronkan...' : 'Sync Suara'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => subtitleVttInputRef.current?.click()}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-medium transition-colors"
+                  >
+                    <Upload className="w-3 h-3 text-slate-500" />
+                    <span>Impor .VTT/.SRT</span>
+                  </button>
+                  {activeSubtitleCount > 0 && (
+                    <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[10.5px]">
+                      <span className="text-slate-500">Geser Tempo:</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateDockCaptions(
+                            shiftCaptionCuesByOffset(activeDockAudio.captions ?? [], -0.2)
+                          )
+                        }
+                        className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 font-mono text-slate-700 font-semibold"
+                      >
+                        −0.2s
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateDockCaptions(
+                            shiftCaptionCuesByOffset(activeDockAudio.captions ?? [], 0.2)
+                          )
+                        }
+                        className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 font-mono text-slate-700 font-semibold"
+                      >
+                        +0.2s
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
+                    <span className="font-medium">Gaya:</span>
+                    <select
+                      aria-label="Gaya Tampilan Subtitle"
+                      value={activeDockAudio.captionStyle ?? DEFAULT_CAPTION_VISUAL_STYLE}
+                      onChange={(e) =>
+                        applyDockAudioUpdate({
+                          ...activeDockAudio,
+                          captionStyle: e.target.value as CaptionVisualStyle,
+                        })
+                      }
+                      className="h-7 px-2 rounded-md border border-slate-200 bg-white text-[11px] text-slate-800 focus:outline-none focus:border-[#0078B8]"
+                    >
+                      {CAPTION_VISUAL_STYLE_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
+                    <span className="font-medium">Efek:</span>
+                    <select
+                      aria-label="Efek Animasi Subtitle"
+                      value={activeDockAudio.captionAnimation ?? 'karaoke-pop'}
+                      onChange={(e) =>
+                        applyDockAudioUpdate({
+                          ...activeDockAudio,
+                          captionAnimation: e.target.value as CaptionAnimationStyle,
+                        })
+                      }
+                      className="h-7 px-2 rounded-md border border-slate-200 bg-white text-[11px] text-slate-800 focus:outline-none focus:border-[#0078B8] max-w-[180px]"
+                    >
+                      {CAPTION_ANIMATION_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <button
+                    type="button"
+                    data-testid="dock-add-subtitle-row"
+                    onClick={() => {
+                      const list = activeDockAudio.captions ?? [];
+                      const lastEnd = list.length > 0 ? list[list.length - 1].endSec : Number(playheadTime.toFixed(2));
+                      updateDockCaptions([
+                        ...list,
+                        {
+                          id: `cc-${Date.now().toString(36)}`,
+                          startSec: lastEnd,
+                          endSec: Number((lastEnd + 2.5).toFixed(2)),
+                          text: 'Teks subtitle baru...',
+                        },
+                      ]);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#0284C7] hover:bg-[#0369A1] text-white text-[11px] font-semibold shadow-2xs transition-colors"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Tambah Baris</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Spacious Unclipped Subtitle Cue Rows */}
+              <div className="flex-1 overflow-y-auto px-3 py-2 space-y-1.5 select-text">
+                {(activeDockAudio.captions ?? []).length === 0 ? (
+                  <div className="py-6 text-center text-xs text-slate-500">
+                    Belum ada baris subtitle. Klik <strong className="text-slate-700">Sync Suara</strong> untuk membuat otomatis dari narasi atau <strong className="text-slate-700">+ Tambah Baris</strong>.
+                  </div>
+                ) : (
+                  (activeDockAudio.captions ?? []).map((cue, idx) => {
+                    const isActiveAtPlayhead =
+                      playheadTime >= cue.startSec && playheadTime <= cue.endSec;
+                    const cueDur = Math.max(0, Number((cue.endSec - cue.startSec).toFixed(2)));
+                    return (
+                      <div
+                        key={cue.id}
+                        className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border transition-colors ${
+                          isActiveAtPlayhead
+                            ? 'bg-sky-50/90 border-[#0078B8] shadow-2xs'
+                            : 'bg-white border-slate-200 hover:border-slate-300'
+                        }`}
+                      >
+                        <span className="w-6 text-[10.5px] font-mono font-bold text-slate-400 text-center shrink-0 tabular-nums">
+                          #{idx + 1}
+                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0 font-mono text-xs tabular-nums">
+                          <input
+                            type="number"
+                            step="0.1"
+                            min={0}
+                            aria-label={`Mulai subtitle baris ${idx + 1}`}
+                            value={cue.startSec}
+                            onChange={(e) => {
+                              const next = [...(activeDockAudio.captions ?? [])];
+                              next[idx] = {
+                                ...cue,
+                                startSec: Math.max(0, Number(e.target.value) || 0),
+                              };
+                              updateDockCaptions(next);
+                            }}
+                            className="w-[74px] px-2 py-1 rounded-md border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#0078B8] text-slate-900 focus:outline-none"
+                          />
+                          <span className="text-slate-400 font-sans text-[11px]">–</span>
+                          <input
+                            type="number"
+                            step="0.1"
+                            min={0.1}
+                            aria-label={`Selesai subtitle baris ${idx + 1}`}
+                            value={cue.endSec}
+                            onChange={(e) => {
+                              const next = [...(activeDockAudio.captions ?? [])];
+                              next[idx] = {
+                                ...cue,
+                                endSec: Math.max(0.1, Number(e.target.value) || 0.1),
+                              };
+                              updateDockCaptions(next);
+                            }}
+                            className="w-[74px] px-2 py-1 rounded-md border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#0078B8] text-slate-900 focus:outline-none"
+                          />
+                          <span className="text-[10px] text-slate-400 w-10 text-center shrink-0">
+                            {cueDur.toFixed(1)}s
+                          </span>
+                        </div>
+                        <input
+                          type="text"
+                          value={cue.text}
+                          aria-label={`Teks subtitle baris ${idx + 1}`}
+                          onChange={(e) => {
+                            const next = [...(activeDockAudio.captions ?? [])];
+                            next[idx] = { ...cue, text: e.target.value };
+                            updateDockCaptions(next);
+                          }}
+                          placeholder="Ketik teks subtitle untuk segmen waktu ini..."
+                          className="flex-1 min-w-[220px] px-2.5 py-1 rounded-md border border-slate-200 bg-white text-xs text-slate-900 focus:outline-none focus:border-[#0078B8]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => onChangePlayhead(cue.startSec)}
+                          title={`Lompat playhead ke detik ${cue.startSec}s`}
+                          aria-label={`Lompat ke detik ${cue.startSec}s`}
+                          className="p-1.5 rounded-md text-slate-500 hover:text-[#0078B8] hover:bg-sky-50 shrink-0 transition-colors"
+                        >
+                          <Play className="w-3.5 h-3.5 fill-current" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateDockCaptions(
+                              (activeDockAudio.captions ?? []).filter((c) => c.id !== cue.id)
+                            )
+                          }
+                          title="Hapus baris subtitle"
+                          aria-label={`Hapus baris subtitle ${idx + 1}`}
+                          className="p-1.5 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 shrink-0 transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </>
+          )}
         </div>
       )}
     </section>

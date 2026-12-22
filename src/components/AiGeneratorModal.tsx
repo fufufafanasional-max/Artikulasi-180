@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, Sparkles, Loader2, CheckCircle2, AlertCircle } from 'lucide-react';
 import { AnimationType, Slide } from '../types/course';
+import { formatApiErrorMessage, resolveApiUrl } from '../utils/apiBase';
 
 interface AiGeneratorModalProps {
   targetSceneId: string;
@@ -59,7 +60,7 @@ export const AiGeneratorModal: React.FC<AiGeneratorModalProps> = ({
     setPreviewResult(null);
 
     try {
-      const res = await fetch('/api/ai/generate-course', {
+      const res = await fetch(resolveApiUrl('/api/ai/generate-course'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -70,9 +71,9 @@ export const AiGeneratorModal: React.FC<AiGeneratorModalProps> = ({
           language,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data.error || 'Gagal menghubungi layanan AI.');
+        throw new Error(formatApiErrorMessage(res, data.error, 'Generator Materi AI'));
       }
 
       const rawSlides: GeneratedSlideDto[] = Array.isArray(data.slides) ? data.slides : [];

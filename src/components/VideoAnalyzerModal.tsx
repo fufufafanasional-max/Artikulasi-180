@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { Slide, VideoAnalysisResult } from '../types/course';
+import { formatApiErrorMessage, resolveApiUrl } from '../utils/apiBase';
 
 interface VideoAnalyzerModalProps {
   targetSceneId: string;
@@ -161,7 +162,7 @@ export const VideoAnalyzerModal: React.FC<VideoAnalyzerModalProps> = ({
     setIsAnalyzing(true);
     setErrorMsg(null);
     try {
-      const res = await fetch('/api/ai/analyze-video', {
+      const res = await fetch(resolveApiUrl('/api/ai/analyze-video'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -173,7 +174,7 @@ export const VideoAnalyzerModal: React.FC<VideoAnalyzerModalProps> = ({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data.error || 'Gagal menganalisis video.');
+        throw new Error(formatApiErrorMessage(res, data.error, 'Analisis Video AI'));
       }
       setResult(data as VideoAnalysisResult);
     } catch (err) {

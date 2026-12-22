@@ -33,6 +33,7 @@ import {
   extractSlideMasterFromPptxFile,
   ImportedPptxMasterResult,
 } from '../utils/pptxImporter';
+import { compressImageDataUrl } from '../utils/mediaOptimizer';
 import {
   clampMasterLogoRect,
   computeMasterLogoSnapPosition,
@@ -348,64 +349,18 @@ export const SlideMasterModal: React.FC<SlideMasterModalProps> = ({
     reader.onload = () => {
       if (typeof reader.result !== 'string') return;
       const rawDataUrl = reader.result;
-      // Optimize large photos proportionally to fit 16:9 stage cleanly without distortion
-      const img = new Image();
-      img.onload = () => {
-        try {
-          const maxDim = 1600;
-          let targetW = img.naturalWidth || 1280;
-          let targetH = img.naturalHeight || 720;
-          if (targetW > maxDim || targetH > maxDim) {
-            const ratio = Math.min(maxDim / targetW, maxDim / targetH);
-            targetW = Math.max(1, Math.round(targetW * ratio));
-            targetH = Math.max(1, Math.round(targetH * ratio));
-          }
-          const canvas = document.createElement('canvas');
-          canvas.width = targetW;
-          canvas.height = targetH;
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            ctx.drawImage(img, 0, 0, targetW, targetH);
-            const optimized = canvas.toDataURL('image/jpeg', 0.86);
-            updateDraft({
-              enabled: true,
-              themePresetId: 'custom',
-              backgroundImage: optimized.length < rawDataUrl.length ? optimized : rawDataUrl,
-              backgroundOverlayColor: draft.backgroundOverlayColor || '#0F172A',
-              backgroundOverlayOpacity:
-                typeof draft.backgroundOverlayOpacity === 'number'
-                  ? draft.backgroundOverlayOpacity
-                  : 0.28,
-            });
-            return;
-          }
-        } catch {
-          // fallback to original data URL
-        }
+      void compressImageDataUrl(rawDataUrl, 1600, 0.86).then((res) => {
         updateDraft({
           enabled: true,
           themePresetId: 'custom',
-          backgroundImage: rawDataUrl,
+          backgroundImage: res.dataUrl,
           backgroundOverlayColor: draft.backgroundOverlayColor || '#0F172A',
           backgroundOverlayOpacity:
             typeof draft.backgroundOverlayOpacity === 'number'
               ? draft.backgroundOverlayOpacity
               : 0.28,
         });
-      };
-      img.onerror = () => {
-        updateDraft({
-          enabled: true,
-          themePresetId: 'custom',
-          backgroundImage: rawDataUrl,
-          backgroundOverlayColor: draft.backgroundOverlayColor || '#0F172A',
-          backgroundOverlayOpacity:
-            typeof draft.backgroundOverlayOpacity === 'number'
-              ? draft.backgroundOverlayOpacity
-              : 0.28,
-        });
-      };
-      img.src = rawDataUrl;
+      });
     };
     reader.readAsDataURL(file);
   };

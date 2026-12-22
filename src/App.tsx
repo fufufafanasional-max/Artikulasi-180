@@ -78,6 +78,8 @@ import {
   buildLayerFromTemplate,
   duplicateSlideLayer,
 } from './utils/interactiveOverlays';
+import { computeNextAudioStartTime } from './utils/audioTrackHelpers';
+import { formatApiErrorMessage, resolveApiUrl } from './utils/apiBase';
 import {
   addCloudReviewPin,
   auth,
@@ -298,6 +300,7 @@ export default function App() {
   const [showPublish, setShowPublish] = useState(false);
   const [publishInitialFormat, setPublishInitialFormat] = useState<ExportFormat>('scorm12');
   const [audioFocusNonce, setAudioFocusNonce] = useState(0);
+  const [subtitleFocusNonce, setSubtitleFocusNonce] = useState(0);
   const [audioAddObjectNonce, setAudioAddObjectNonce] = useState(0);
   const [audioFocusScope, setAudioFocusScope] = useState<{
     nonce: number;
@@ -1814,10 +1817,13 @@ export default function App() {
       meta?: { sourceType?: 'ai' | 'upload' | 'url' | 'record'; voiceName?: string },
       coords?: { x: number; y: number }
     ) => {
-      const existingAudioCount = activeLayer.elements.filter((e) => e.type === 'audio').length;
-      const startSec = Number(
-        Math.max(0, audio.startTime ?? (playheadTime > 0 ? playheadTime : 0)).toFixed(1)
-      );
+      const existingAudioObjects = activeLayer.elements.filter((e) => e.type === 'audio');
+      const existingAudioCount = existingAudioObjects.length;
+      const mainTrackAudio = activeLayer.kind === 'base' ? activeSlide.audio : activeLayer.audio;
+      const hasExplicitStart = typeof audio.startTime === 'number' && Number.isFinite(audio.startTime);
+      const startSec = hasExplicitStart
+        ? Number(Math.max(0, audio.startTime!).toFixed(1))
+        : computeNextAudioStartTime(mainTrackAudio, existingAudioObjects, playheadTime);
       const rawDur =
         typeof audio.durationSeconds === 'number' && audio.durationSeconds > 0
           ? Number(audio.durationSeconds.toFixed(1))
@@ -1825,10 +1831,11 @@ export default function App() {
       const id = `el-aud-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
       const defaultX = 28 + (existingAudioCount % 3) * 260;
       const defaultY = Math.max(24, 464 - Math.floor(existingAudioCount / 3) * 66);
+      const newTrackNum = (mainTrackAudio?.src ? 1 : 0) + existingAudioCount + 1;
       const newEl: CanvasElement = {
         id,
         type: 'audio',
-        name: audio.name || `Objek Audio ${existingAudioCount + 1}`,
+        name: audio.name || `Audio #${newTrackNum}`,
         x: coords ? Math.max(12, Math.min(700, Math.round(coords.x - 120))) : Math.min(700, defaultX),
         y: coords ? Math.max(12, Math.min(474, Math.round(coords.y - 28))) : defaultY,
         width: 244,
@@ -1842,7 +1849,7 @@ export default function App() {
         audioDurationSeconds: rawDur,
         audioTrimStart: audio.trimStart ?? 0,
         audioTrimEnd: audio.trimEnd ?? rawDur,
-        audioSourceType: meta?.sourceType ?? (/AI Voice/i.test(audio.name) ? 'ai' : 'upload'),
+        audioSourceType: meta?.sourceType ?? (/AI/i.test(audio.name) ? 'ai' : 'upload'),
         audioVoiceName: meta?.voiceName,
         startTime: startSec,
         duration: Math.max(0.5, rawDur),
@@ -1871,12 +1878,15 @@ export default function App() {
       handleSelectSingleElement(id);
       if (workspaceMode !== 'slide') setWorkspaceMode('slide');
       notify(
-        `Objek audio "${newEl.name}" ditambahkan ke Timeline (mulai ${startSec.toFixed(1)}s) — bisa ditimpa bersama audio lain.`
+        `Audio #${newTrackNum} "${newEl.name}" ditambahkan di ${startSec.toFixed(1)}s — suara sebelumnya tetap aman.`
       );
     },
     [
+      activeLayer.audio,
       activeLayer.elements,
       activeLayer.id,
+      activeLayer.kind,
+      activeSlide.audio,
       activeSlide.duration,
       handleSelectSingleElement,
       notify,
@@ -2846,6 +2856,9 @@ export default function App() {
       'bottom-banner',
       'fullscreen-focus',
       'hotspot-callout',
+      'carousel-card',
+      'glass-card',
+      'lightbox-media',
       'blank',
     ];
     const templateId: LayerTemplateId =
@@ -3835,7 +3848,7 @@ export default function App() {
         '';
       const audioDurationSec = activeSlide.audio?.durationSeconds ?? 0;
 
-      const res = await fetch('/api/ai/choreograph-slide', {
+      const res = await fetch(resolveApiUrl('/api/ai/choreograph-slide'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -3852,7 +3865,7 @@ export default function App() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !Array.isArray(data.plan)) {
-        throw new Error(data.error || 'AI Sutradara gagal menyusun koreografi slide ini.');
+        throw new Error(formatApiErrorMessage(res, data.error, 'AI Sutradara'));
       }
 
       const aiRes = applyAiChoreographyPlan(activeSlide, {
@@ -4172,6 +4185,17 @@ export default function App() {
         }}
         onAddTimelineSfx={handleAddManualTimelineSfx}
         onApplyObjectSfx={handleApplyObjectSfx}
+        selectedElementSfx={selectedElement?.soundEffect ?? null}
+        onUpdateObjectSfxVolume={(volume) => {
+          if (!selectedElementId || !selectedElement?.soundEffect) return;
+          handleUpdateElement(selectedElementId, {
+            soundEffect: { ...selectedElement.soundEffect, volume },
+          });
+        }}
+        onRemoveObjectSfx={() => {
+          if (!selectedElementId) return;
+          handleUpdateElement(selectedElementId, { soundEffect: undefined });
+        }}
         onOpenTriggerWizardWithSfx={(sfxId) => {
           setEditingTrigger(null);
           setTriggerWizardDefaults({ action: 'play-sfx', sfxId });
@@ -4432,7 +4456,17 @@ export default function App() {
           if (selectedElementId) handleCopyAnimation(selectedElementId);
         }}
         activeMotionPath={selectedElement?.motionPath?.type ?? 'none'}
+        selectedElementMotionPath={selectedElement?.motionPath ?? null}
         onApplyMotionPath={handleApplyMotionPath}
+        onUpdateMotionPath={(patch) => {
+          if (!selectedElementId || !selectedElement?.motionPath) return;
+          handleUpdateElement(selectedElementId, {
+            motionPath: { ...selectedElement.motionPath, ...patch },
+          });
+        }}
+        onTestMotionPath={() => {
+          if (selectedElementId) handleTestMotionPath(selectedElementId);
+        }}
         onHoverPreviewAnimation={(preview) => {
           if (!preview || !selectedElementId) {
             setHoverAnimationPreview(null);
@@ -4449,6 +4483,11 @@ export default function App() {
         isAnimationPainterActive={isAnimationPainterActive}
         selectedElementAnim={selectedElement?.animation ?? null}
         selectedElementStartTime={selectedElement?.startTime ?? 0}
+        selectedElementDuration={selectedElement?.duration ?? 5}
+        onUpdateElementDuration={(durationSec) => {
+          if (!selectedElementId) return;
+          handleUpdateElement(selectedElementId, { duration: durationSec });
+        }}
         activeSlideDuration={activeSlide.duration || 10}
         hasSelectedElement={Boolean(selectedElement)}
         onFitZoom={() => setZoomOverride(null)}
@@ -4710,6 +4749,7 @@ export default function App() {
                   onChangeHeightPx={setTimelineHeightPx}
                   onUpdateSlideDuration={handleUpdateSlideDuration}
                   onUpdateLayerDuration={handleUpdateLayerDuration}
+                  focusSubtitleNonce={subtitleFocusNonce}
                 />
               </>
             )}
@@ -4881,6 +4921,10 @@ export default function App() {
               audioAddObjectNonce={audioAddObjectNonce}
               audioFocusScope={audioFocusScope}
               onDeleteQuiz={handleDeleteQuizFromActiveSlide}
+              onOpenSubtitleEditor={() => {
+                setIsTimelineCollapsed(false);
+                setSubtitleFocusNonce((n) => n + 1);
+              }}
             />
           </div>
           )}

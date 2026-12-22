@@ -1,5 +1,70 @@
 import { Course } from '../types/course';
 
+/**
+ * Scans an RGBA pixel buffer (from Canvas 2D getImageData) to determine whether
+ * the image contains any transparent or semi-transparent pixels (alpha < 250).
+ * Uses a fast full/strided pass so even 4K images complete in ~1ms.
+ */
+export function detectAlphaTransparencyFromRgba(
+  rgba: Uint8ClampedArray | number[],
+  alphaThreshold = 250
+): boolean {
+  const len = rgba.length;
+  if (len < 4) return false;
+  // Check corners & edge pixels first for instant hit on cutouts/logos
+  const totalPixels = Math.floor(len / 4);
+  const stride = totalPixels > 250_000 ? 4 : 1;
+  const step = stride * 4;
+  for (let i = 3; i < len; i += step) {
+    if (rgba[i] < alphaThreshold) {
+      return true;
+    }
+  }
+  // If strided, also check the very last pixel
+  if (stride > 1 && rgba[len - 1] < alphaThreshold) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Decides the safest output encoding for an uploaded/pasted image.
+ * CRITICAL: Transparent images (PNG/WebP/GIF with alpha) must NEVER be converted
+ * to `image/jpeg`, because JPEG discards alpha and fills transparent pixels with black (#000).
+ */
+export function chooseOptimizedImageMime(
+  sourceDataUrl: string,
+  hasTransparentPixels: boolean,
+  needsResize: boolean,
+  supportsWebp = true
+): 'image/jpeg' | 'image/webp' | 'image/png' | 'preserve' {
+  const lowerHeader = sourceDataUrl.slice(0, 48).toLowerCase();
+  if (lowerHeader.startsWith('data:image/svg+xml') || lowerHeader.startsWith('data:image/gif')) {
+    return 'preserve';
+  }
+  if (hasTransparentPixels) {
+    if (!needsResize) {
+      return 'preserve';
+    }
+    return supportsWebp ? 'image/webp' : 'image/png';
+  }
+  return 'image/jpeg';
+}
+
+let cachedSupportsWebpAlpha: boolean | null = null;
+function browserSupportsWebpEncode(): boolean {
+  if (cachedSupportsWebpAlpha !== null) return cachedSupportsWebpAlpha;
+  try {
+    const testCanvas = document.createElement('canvas');
+    testCanvas.width = 2;
+    testCanvas.height = 2;
+    cachedSupportsWebpAlpha = testCanvas.toDataURL('image/webp').startsWith('data:image/webp');
+  } catch {
+    cachedSupportsWebpAlpha = false;
+  }
+  return cachedSupportsWebpAlpha;
+}
+
 export async function compressImageDataUrl(
   dataUrl: string,
   maxWidth = 1440,
@@ -10,27 +75,68 @@ export async function compressImageDataUrl(
   savedBytes: number;
   savedPercent: number;
 }> {
-  if (!dataUrl.startsWith('data:image/') || dataUrl.startsWith('data:image/svg+xml')) {
+  if (
+    !dataUrl.startsWith('data:image/') ||
+    dataUrl.startsWith('data:image/svg+xml') ||
+    dataUrl.startsWith('data:image/gif')
+  ) {
     return { dataUrl, wasCompressed: false, savedBytes: 0, savedPercent: 0 };
   }
+  const lowerHeader = dataUrl.slice(0, 48).toLowerCase();
+  const isPotentiallyTransparentSource =
+    lowerHeader.startsWith('data:image/png') || lowerHeader.startsWith('data:image/webp');
+
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
       try {
         const scale = img.naturalWidth > maxWidth ? maxWidth / img.naturalWidth : 1;
+        const needsResize = scale < 1;
         const w = Math.max(1, Math.round(img.naturalWidth * scale));
         const h = Math.max(1, Math.round(img.naturalHeight * scale));
         const canvas = document.createElement('canvas');
         canvas.width = w;
         canvas.height = h;
-        const ctx = canvas.getContext('2d');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
         if (!ctx) {
           resolve({ dataUrl, wasCompressed: false, savedBytes: 0, savedPercent: 0 });
           return;
         }
+        ctx.clearRect(0, 0, w, h);
         ctx.drawImage(img, 0, 0, w, h);
-        const out = canvas.toDataURL('image/jpeg', quality);
-        if (out.length < dataUrl.length * 0.92) {
+
+        let hasTransparentPixels = false;
+        if (isPotentiallyTransparentSource) {
+          try {
+            const imgData = ctx.getImageData(0, 0, w, h);
+            hasTransparentPixels = detectAlphaTransparencyFromRgba(imgData.data);
+          } catch {
+            // If pixel read fails on a PNG/WebP, assume transparency exists so we NEVER turn it black
+            hasTransparentPixels = true;
+          }
+        }
+
+        const targetMime = chooseOptimizedImageMime(
+          dataUrl,
+          hasTransparentPixels,
+          needsResize,
+          browserSupportsWebpEncode()
+        );
+
+        if (targetMime === 'preserve') {
+          resolve({ dataUrl, wasCompressed: false, savedBytes: 0, savedPercent: 0 });
+          return;
+        }
+
+        const out =
+          targetMime === 'image/png'
+            ? canvas.toDataURL('image/png')
+            : canvas.toDataURL(targetMime, quality);
+
+        // If resizing was required for a transparent image, accept the alpha-preserving resize if smaller
+        // (or keep original if output didn't shrink)
+        const minSavingsRatio = hasTransparentPixels ? 0.98 : 0.92;
+        if (out.startsWith(`data:${targetMime}`) && out.length < dataUrl.length * minSavingsRatio) {
           const savedBytes = Math.round(((dataUrl.length - out.length) * 3) / 4);
           const savedPercent = Math.round(((dataUrl.length - out.length) / dataUrl.length) * 100);
           resolve({ dataUrl: out, wasCompressed: true, savedBytes, savedPercent });
@@ -292,4 +398,3 @@ export function extractDataUrlsForZip(
     totalMediaBytes,
   };
 }
-

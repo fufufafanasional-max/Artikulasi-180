@@ -25,6 +25,7 @@ import {
 } from '../utils/storylineFeatures';
 import { CustomTikTokPlayer, CustomYouTubePlayer } from './CustomYouTubePlayer';
 import { PollResultsCard, buildPreviewPollRows } from './PollResultsCard';
+import { CarouselLayerOverlay, LightboxMediaOverlay } from './InteractiveLayerCard';
 import { resolveButtonBoxShadow } from '../data/buttonPresets';
 import {
   clampVolume,
@@ -1318,15 +1319,22 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
   }, [contextMenu, blankContextMenu]);
 
   // Responsive stage fitting inside the center viewport (scales above 100% on wide/focused workspaces)
+  // Uses offsetWidth/offsetHeight + matched padding + hysteresis so scrollbar toggling never causes canvas shake
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
+    let lastScale = -1;
     const updateScale = () => {
-      const padX = el.clientWidth < 500 ? 12 : 28;
-      const padY = el.clientHeight < 300 ? 18 : 44;
-      const availW = Math.max(280, el.clientWidth - padX);
-      const availH = Math.max(160, el.clientHeight - padY);
+      const boxW = el.offsetWidth;
+      const boxH = el.offsetHeight;
+      if (boxW <= 0 || boxH <= 0) return;
+      const padX = boxW < 500 ? 28 : 56;
+      const padY = boxH < 300 ? 36 : 58;
+      const availW = Math.max(280, boxW - padX);
+      const availH = Math.max(160, boxH - padY);
       const next = Number(Math.min(1.65, availW / STAGE_W, availH / STAGE_H).toFixed(3));
+      if (lastScale >= 0 && Math.abs(next - lastScale) <= 0.004) return;
+      lastScale = next;
       setFitScale(next);
       onComputedScaleChange?.(next);
     };
@@ -3414,6 +3422,17 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                       : el.type === 'callout'
                       ? 16
                       : 4,
+                  ...(el.glassmorphism
+                    ? {
+                        background:
+                          'linear-gradient(135deg, rgba(255,255,255,0.78) 0%, rgba(241,245,249,0.54) 100%)',
+                        backdropFilter: 'blur(18px) saturate(165%)',
+                        WebkitBackdropFilter: 'blur(18px) saturate(165%)',
+                        border: '1.5px solid rgba(255,255,255,0.88)',
+                        boxShadow:
+                          '0 24px 48px -12px rgba(15,23,42,0.28), inset 0 1px 0 rgba(255,255,255,0.92)',
+                      }
+                    : {}),
                 }}
               >
                 {fx.bevelHighlightGradient && (
@@ -4090,16 +4109,16 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                 });
               });
             }}
-            className={`flex-1 relative overflow-auto canvas-scrollbars min-w-0 min-h-0 ${
-              panDrag ? 'cursor-grabbing select-none' : ''
-            }`}
+            className={`flex-1 relative min-w-0 min-h-0 ${
+              zoomOverride === null ? 'overflow-hidden' : 'overflow-auto canvas-scrollbars'
+            } ${panDrag ? 'cursor-grabbing select-none' : ''}`}
           >
             <div
               className="min-w-full min-h-full flex"
               style={{
-                width: 'max-content',
-                height: 'max-content',
-                padding: '32px 24px 18px 24px',
+                width: zoomOverride === null ? '100%' : 'max-content',
+                height: zoomOverride === null ? '100%' : 'max-content',
+                padding: '24px 24px 18px 24px',
               }}
             >
               {/* Scaled 16:9 Authoring Stage (scale on outer scaler so 3D transition transforms never conflict!) */}
@@ -4324,21 +4343,72 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                   );
                 })()}
 
+                {/* Optional Overlay Layer Backdrop Dim / Frosted Blur (Glassmorphism / Carousel / Lightbox) */}
+                {isOverlayLayer &&
+                  (activeLayer.backdropBlurPx ||
+                    activeLayer.templateType === 'lightbox-media' ||
+                    activeLayer.templateType === 'carousel-card' ||
+                    activeLayer.templateType === 'glass-card') && (
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-0 pointer-events-none z-10"
+                      style={{
+                        backgroundColor:
+                          activeLayer.templateType === 'lightbox-media'
+                            ? 'rgba(15, 23, 42, 0.72)'
+                            : activeLayer.templateType === 'glass-card'
+                            ? 'rgba(15, 23, 42, 0.14)'
+                            : activeLayer.dimBaseLayer
+                            ? 'rgba(15, 23, 42, 0.45)'
+                            : 'transparent',
+                        backdropFilter: activeLayer.backdropBlurPx
+                          ? `blur(${activeLayer.backdropBlurPx}px)`
+                          : undefined,
+                        WebkitBackdropFilter: activeLayer.backdropBlurPx
+                          ? `blur(${activeLayer.backdropBlurPx}px)`
+                          : undefined,
+                      }}
+                    />
+                  )}
+
                 {/* Active Editable Layer (uses 60fps transient rAF patches while dragging) */}
                 {renderedActiveElements
                   .filter((el) => !(slide.quiz && !isOverlayLayer && isLegacyQuizHeaderElement(el)))
                   .map((el) => renderElementNode(el, true))}
 
-                {/* Subtle Editor Guide Preview for Automatic Layer Close Button (✕) */}
-                {isOverlayLayer && activeLayer.showCloseButton && (
-                  <div
-                    aria-hidden="true"
-                    title="Tombol Tutup (✕) otomatis akan muncul di sini saat diputar"
-                    className="absolute top-3 right-3 z-35 w-8 h-8 rounded-full bg-slate-900/75 text-white border border-white/30 flex items-center justify-center pointer-events-none shadow-md"
-                  >
-                    <X className="w-4 h-4" />
+                {/* Interactive Built-In Layer Templates: Kartu Bertahap (Mini Carousel) & Lightbox Media */}
+                {isOverlayLayer && activeLayer.carouselConfig && (
+                  <div className="absolute inset-0 z-25 pointer-events-none">
+                    <CarouselLayerOverlay
+                      config={activeLayer.carouselConfig}
+                      studioMode
+                      onClose={() => onSelectLayer?.(baseLayer.id)}
+                    />
                   </div>
                 )}
+                {isOverlayLayer && activeLayer.lightboxConfig && (
+                  <div className="absolute inset-0 z-25 pointer-events-none">
+                    <LightboxMediaOverlay
+                      config={activeLayer.lightboxConfig}
+                      studioMode
+                      onClose={() => onSelectLayer?.(baseLayer.id)}
+                    />
+                  </div>
+                )}
+
+                {/* Subtle Editor Guide Preview for Automatic Layer Close Button (✕) */}
+                {isOverlayLayer &&
+                  activeLayer.showCloseButton &&
+                  !activeLayer.carouselConfig &&
+                  !activeLayer.lightboxConfig && (
+                    <div
+                      aria-hidden="true"
+                      title="Tombol Tutup (✕) otomatis akan muncul di sini saat diputar"
+                      className="absolute top-3 right-3 z-35 w-8 h-8 rounded-full bg-slate-900/75 text-white border border-white/30 flex items-center justify-center pointer-events-none shadow-md"
+                    >
+                      <X className="w-4 h-4" />
+                    </div>
+                  )}
 
                 {/* Marquee Rubber-Band Selection Box */}
                 {marqueeBox &&

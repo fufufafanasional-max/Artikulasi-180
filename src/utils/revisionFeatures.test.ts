@@ -15,6 +15,15 @@ import {
   computeVideoCropDrag,
 } from './storylineFeatures';
 import {
+  detectAlphaTransparencyFromRgba,
+  chooseOptimizedImageMime,
+} from './mediaOptimizer';
+import {
+  buildUnifiedAudioTrackList,
+  computeNextAudioStartTime,
+  getAudioTrackBadge,
+} from './audioTrackHelpers';
+import {
   MODERN_3D_BUTTON_PRESETS,
   MODERN_CLICK_ARROW_PRESETS,
   COLORFUL_CLICK_CURSORS,
@@ -123,6 +132,7 @@ import {
 } from './soundEffects';
 import { findUnusedMediaAssets } from './mediaOptimizer';
 import { resolveQuizVisualTheme } from './quizTheme';
+import { LAYER_TEMPLATE_OPTIONS, buildLayerFromTemplate } from './interactiveOverlays';
 import type { CanvasElement, QuizData } from '../types/course';
 
 test('extractYouTubeVideoId & parseVideoSource detect watch, shortlink, shorts, embed with watermark-free autoplay', () => {
@@ -2236,6 +2246,188 @@ test('11 studio Sound Effects catalog, stereo WAV synthesis, L->R whoosh panning
   assert.ok(html.includes('slide.sfxCues'), 'SCORM export must schedule manual timeline sfxCues');
   assert.ok(html.includes("t.action === 'play-sfx'"), 'SCORM export must execute play-sfx triggers');
 });
+
+test('3 new layer templates (Kartu Bertahap Carousel, Kartu Kaca Glassmorphism, Lightbox Media) build & export cleanly', async () => {
+  const newIds = ['carousel-card', 'glass-card', 'lightbox-media'] as const;
+  for (const id of newIds) {
+    const opt = LAYER_TEMPLATE_OPTIONS.find((t) => t.id === id);
+    assert.ok(opt, `Missing layer template option ${id}`);
+    assert.equal(opt.isNew, true, `Template ${id} should be tagged isNew: true`);
+  }
+
+  const carousel = buildLayerFromTemplate('carousel-card', 1);
+  assert.equal(carousel.layer.templateType, 'carousel-card');
+  assert.ok(carousel.layer.carouselConfig, 'Carousel layer must include carouselConfig');
+  assert.equal(carousel.layer.carouselConfig.steps.length, 4, 'Default carousel should include 4 steps');
+  assert.ok(carousel.layer.carouselConfig.steps[0].heading.length > 0);
+  assert.ok(carousel.layer.carouselConfig.steps[0].tip && carousel.layer.carouselConfig.steps[0].tip.length > 0);
+
+  const glass = buildLayerFromTemplate('glass-card', 1);
+  assert.equal(glass.layer.templateType, 'glass-card');
+  assert.ok((glass.layer.backdropBlurPx ?? 0) >= 4, 'Glass card layer should blur base backdrop');
+  assert.ok(
+    glass.layer.elements.some((e) => e.glassmorphism === true),
+    'Glass card layer must include a glassmorphism card element'
+  );
+  assert.ok(glass.triggers.length >= 1, 'Glass card should include close trigger');
+
+  const lightbox = buildLayerFromTemplate('lightbox-media', 1);
+  assert.equal(lightbox.layer.templateType, 'lightbox-media');
+  assert.ok(lightbox.layer.lightboxConfig, 'Lightbox layer must include lightboxConfig');
+  assert.equal(lightbox.layer.lightboxConfig.allowZoom, true);
+  assert.ok(
+    lightbox.layer.lightboxConfig.src.startsWith('data:image/svg+xml'),
+    'Lightbox default src should be an inline SVG infographic data URI'
+  );
+
+  // SCORM HTML5 export must serialize and support all 3 new layer types
+  const course = createDefaultCourse();
+  course.slides[0].layers.push(carousel.layer, glass.layer, lightbox.layer);
+  const { blob } = await buildCourseExportZip(course, 'scorm12');
+  const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+  const html = await zip.file('index.html')!.async('string');
+  assert.ok(html.includes('ov.carouselConfig'), 'SCORM export must render interactive carousel layer');
+  assert.ok(html.includes('ov.lightboxConfig'), 'SCORM export must render interactive lightbox zoom layer');
+  assert.ok(html.includes('el.glassmorphism'), 'SCORM export must style glassmorphism frosted cards');
+});
+
+test('All 16 Kursor & Klik icons animate ONLY fingertip/pointer-tip accents while keeping cursor bodies static', () => {
+  assert.equal(COLORFUL_CLICK_CURSORS.length, 16);
+  for (const cursor of COLORFUL_CLICK_CURSORS) {
+    assert.equal(
+      cursor.emphasis,
+      'none',
+      `Cursor ${cursor.id} body must stay static (emphasis: 'none'), got '${cursor.emphasis}'`
+    );
+    const svg = buildShapeSvgMarkup(cursor.shapeId, cursor.fill, cursor.stroke, 3, false);
+    assert.ok(
+      svg.includes('@keyframes akClickRipple') && svg.includes('@keyframes akClickSpark'),
+      `Cursor ${cursor.id} SVG must embed looping tip-accent keyframes`
+    );
+    assert.ok(
+      svg.includes('class="ak-ripple-1"') || svg.includes('class="ak-spark"'),
+      `Cursor ${cursor.id} must wrap fingertip/cursor-tip accents in animated group`
+    );
+    assert.ok(svg.includes('overflow="visible"'), `Cursor ${cursor.id} SVG must allow ripple expansion without clipping`);
+    assert.ok(
+      svg.includes('<path ') || svg.includes('<polygon ') || svg.includes('<polyline '),
+      `Cursor ${cursor.id} must render static hand/cursor body geometry`
+    );
+  }
+});
+
+test('Transparent PNG/WebP pixel alpha detection prevents JPEG conversion (no black background)', () => {
+  // 2x2 fully opaque image -> no alpha transparency -> safe to compress as JPEG
+  const opaqueRgba = new Uint8ClampedArray([
+    255, 0, 0, 255,
+    0, 255, 0, 255,
+    0, 0, 255, 255,
+    255, 255, 255, 255,
+  ]);
+  assert.equal(detectAlphaTransparencyFromRgba(opaqueRgba), false);
+  assert.equal(
+    chooseOptimizedImageMime('data:image/png;base64,AAA', false, false, true),
+    'image/jpeg'
+  );
+
+  // 2x2 transparent cutout PNG (alpha=0 corner pixel) -> MUST detect alpha and NEVER encode JPEG
+  const transparentRgba = new Uint8ClampedArray([
+    0, 0, 0, 0,
+    20, 120, 220, 255,
+    20, 120, 220, 255,
+    0, 0, 0, 0,
+  ]);
+  assert.equal(detectAlphaTransparencyFromRgba(transparentRgba), true);
+  assert.equal(
+    chooseOptimizedImageMime('data:image/png;base64,AAA', true, false, true),
+    'preserve',
+    'Unresized transparent PNG must be preserved losslessly without converting to JPEG'
+  );
+  assert.equal(
+    chooseOptimizedImageMime('data:image/png;base64,AAA', true, true, true),
+    'image/webp',
+    'Resized transparent PNG with WebP support should use alpha-preserving WebP'
+  );
+  assert.equal(
+    chooseOptimizedImageMime('data:image/png;base64,AAA', true, true, false),
+    'image/png',
+    'Resized transparent PNG without WebP support must fall back to PNG (never JPEG)'
+  );
+  assert.equal(
+    chooseOptimizedImageMime('data:image/svg+xml;base64,AAA', false, true, true),
+    'preserve'
+  );
+});
+
+test('Multi-audio track switcher numbers #1 Utama, #2, #3 distinctly and computes non-colliding start times', async () => {
+  const mainAudio = {
+    id: 'aud-1',
+    name: 'AI Voice (Puck).wav',
+    src: 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=',
+    volume: 0.9,
+    autostart: true,
+    loop: false,
+    muted: false,
+    startTime: 0,
+    durationSeconds: 6.5,
+  };
+  const secondObj = {
+    id: 'el-aud-2',
+    type: 'audio' as const,
+    name: 'AI Kore — Dialog 2.wav',
+    x: 28,
+    y: 460,
+    width: 244,
+    height: 54,
+    src: 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=',
+    audioVolume: 0.85,
+    audioAutostart: true,
+    audioLoop: false,
+    audioMuted: false,
+    audioDurationSeconds: 4.2,
+    audioSourceType: 'ai' as const,
+    startTime: 6.5,
+    duration: 4.2,
+    animation: { entrance: 'none' as const, durationMs: 0, delayMs: 0 },
+  };
+  const thirdObj = {
+    ...secondObj,
+    id: 'el-aud-3',
+    name: 'efek-narasi.mp3',
+    audioSourceType: 'upload' as const,
+    startTime: 10.7,
+    duration: 3.0,
+    audioDurationSeconds: 3.0,
+  };
+
+  const unified = buildUnifiedAudioTrackList(mainAudio, [secondObj, thirdObj]);
+  assert.equal(unified.length, 3);
+  assert.equal(unified[0].badge.shortLabel, '#1 Utama');
+  assert.equal(unified[1].badge.shortLabel, '#2');
+  assert.equal(unified[2].badge.shortLabel, '#3');
+  assert.notEqual(unified[0].badge.accentHex, unified[1].badge.accentHex);
+  assert.notEqual(unified[1].badge.accentHex, unified[2].badge.accentHex);
+  assert.equal(getAudioTrackBadge(0, true).numberLabel, '#1');
+  assert.equal(getAudioTrackBadge(1, false).numberLabel, '#2');
+
+  // Next audio defaults cleanly right after the latest track finishes
+  assert.equal(computeNextAudioStartTime(mainAudio, [secondObj], 0), 10.7);
+  // Respects user playhead when scrubbed > 0.2s
+  assert.equal(computeNextAudioStartTime(mainAudio, [secondObj], 3.4), 3.4);
+  // Respects explicit startTime when provided
+  assert.equal(computeNextAudioStartTime(mainAudio, [secondObj], 0, 2.5), 2.5);
+
+  // SCORM export must schedule multi-audio tracks with trimStart, stop timer, and autoplay unlock
+  const course = createDefaultCourse();
+  course.slides[0].audio = mainAudio;
+  course.slides[0].layers[0].elements.push(secondObj);
+  const { blob } = await buildCourseExportZip(course, 'scorm12');
+  const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+  const html = await zip.file('index.html')!.async('string');
+  assert.ok(html.includes('audioTrimStart'), 'SCORM export must respect audioTrimStart on multi-audio objects');
+  assert.ok(html.includes('unlockObj'), 'SCORM export must attach autoplay-unlock fallback on multi-audio objects');
+});
+
 
 
 

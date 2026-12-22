@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useMemo, useState, useRef } from 'react';
 import {
   X,
   Monitor,
@@ -58,6 +58,7 @@ import {
   smoothFadeAudioVolume,
 } from '../utils/audioUtils';
 import { buildMotionPathKeyframes, hasActiveMotionPath } from '../utils/motionPaths';
+import { CarouselLayerOverlay, LightboxMediaOverlay } from './InteractiveLayerCard';
 import { PollResultsCard } from './PollResultsCard';
 import {
   computeKaraokeWordIndex,
@@ -900,9 +901,40 @@ export const PreviewPlayerModal: React.FC<PreviewPlayerModalProps> = ({
   ]);
 
   // Multi-track overlapping audio objects (`el.type === 'audio'`) on Base Layer & active Overlay Layer
-  const objectAudioMapRef = useRef<Map<string, { audio: HTMLAudioElement; started: boolean; isBase: boolean }>>(
-    new Map()
-  );
+  const objectAudioMapRef = useRef<
+    Map<
+      string,
+      {
+        audio: HTMLAudioElement;
+        started: boolean;
+        playPending: boolean;
+        needsUnlock: boolean;
+        isBase: boolean;
+        trimStart: number;
+      }
+    >
+  >(new Map());
+
+  const audioObjectsSignature = useMemo(() => {
+    if (!currentSlide) return '';
+    const baseLayer = currentSlide.layers.find((l) => l.kind === 'base') ?? currentSlide.layers[0];
+    const overlayLayer = activeLayerId
+      ? currentSlide.layers.find((l) => l.id === activeLayerId && l.kind !== 'base') ?? null
+      : null;
+    const parts: string[] = [];
+    const pushLayer = (els: CanvasElement[], tag: string) => {
+      els.forEach((el) => {
+        if (el.type === 'audio') {
+          parts.push(
+            `${tag}:${el.id}:${el.hidden ? 1 : 0}:${el.audioAutostart === false ? 0 : 1}:${(el.src || '').length}`
+          );
+        }
+      });
+    };
+    if (baseLayer) pushLayer(baseLayer.elements, 'b');
+    if (overlayLayer) pushLayer(overlayLayer.elements, 'o');
+    return parts.join('|');
+  }, [currentSlide, activeLayerId]);
 
   useEffect(() => {
     const map = objectAudioMapRef.current;
@@ -932,14 +964,56 @@ export const PreviewPlayerModal: React.FC<PreviewPlayerModalProps> = ({
           masterMuted || el.audioMuted
             ? 0
             : clampVolume((el.audioVolume ?? 0.9) * masterVolume);
-        map.set(el.id, { audio: a, started: false, isBase });
+        const trimStart = Math.max(0, el.audioTrimStart ?? 0);
+        if (trimStart > 0) {
+          a.addEventListener('loadedmetadata', () => {
+            if (Number.isFinite(a.duration) && a.duration > trimStart) {
+              try {
+                a.currentTime = trimStart;
+              } catch {
+                // ignore
+              }
+            }
+          });
+        }
+        map.set(el.id, {
+          audio: a,
+          started: false,
+          playPending: false,
+          needsUnlock: false,
+          isBase,
+          trimStart,
+        });
       });
     };
 
     if (baseLayer) registerLayerAudios(baseLayer.elements, true);
     if (overlayLayer) registerLayerAudios(overlayLayer.elements, false);
 
+    // Unlock any autoplay-blocked audio objects on first user pointer/key gesture
+    const handleUnlock = () => {
+      map.forEach((entry) => {
+        if (entry.needsUnlock && entry.audio.paused && !entry.playPending) {
+          entry.playPending = true;
+          entry.audio
+            .play()
+            .then(() => {
+              entry.started = true;
+              entry.needsUnlock = false;
+              entry.playPending = false;
+            })
+            .catch(() => {
+              entry.playPending = false;
+            });
+        }
+      });
+    };
+    window.addEventListener('pointerdown', handleUnlock, true);
+    window.addEventListener('keydown', handleUnlock, true);
+
     return () => {
+      window.removeEventListener('pointerdown', handleUnlock, true);
+      window.removeEventListener('keydown', handleUnlock, true);
       map.forEach(({ audio }) => {
         audio.pause();
         audio.removeAttribute('src');
@@ -947,7 +1021,7 @@ export const PreviewPlayerModal: React.FC<PreviewPlayerModalProps> = ({
       map.clear();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentSlide?.id, activeLayerId, replayNonce, showSummary]);
+  }, [currentSlide?.id, activeLayerId, replayNonce, showSummary, audioObjectsSignature]);
 
   useEffect(() => {
     if (showSummary || !currentSlide) return;
@@ -976,20 +1050,47 @@ export const PreviewPlayerModal: React.FC<PreviewPlayerModalProps> = ({
       }
 
       const startSec = Math.max(0, el.startTime || 0);
-      const endSec = startSec + Math.max(0.5, el.duration || el.audioDurationSeconds || 5);
+      const rawDur = Math.max(0.5, el.audioDurationSeconds || el.duration || 5);
       const trimStart = Math.max(0, el.audioTrimStart ?? 0);
+      const trimEnd = Math.min(rawDur, Math.max(trimStart + 0.3, el.audioTrimEnd ?? rawDur));
+      const clipDur = Math.max(0.3, Math.min(el.duration || rawDur, trimEnd - trimStart));
+      const endSec = startSec + clipDur;
 
       if (slideElapsedSec >= startSec && (el.audioLoop || slideElapsedSec < endSec)) {
-        if (!entry.started) {
-          entry.started = true;
-          try {
-            audio.currentTime = trimStart;
-          } catch {
-            // ignore before metadata load
+        if (!entry.started && !entry.playPending) {
+          entry.playPending = true;
+          if (Number.isFinite(audio.duration) && audio.duration > 0) {
+            const desired = Math.min(
+              trimEnd,
+              trimStart + Math.max(0, slideElapsedSec - startSec)
+            );
+            try {
+              audio.currentTime = Math.min(desired, Math.max(0, audio.duration - 0.05));
+            } catch {
+              // ignore before metadata load
+            }
           }
-          audio.play().catch(() => {});
-        } else if (audio.paused && !audio.ended) {
-          audio.play().catch(() => {});
+          audio
+            .play()
+            .then(() => {
+              entry.started = true;
+              entry.needsUnlock = false;
+              entry.playPending = false;
+            })
+            .catch(() => {
+              entry.needsUnlock = true;
+              entry.playPending = false;
+            });
+        } else if (entry.started && audio.paused && !audio.ended && !entry.playPending) {
+          entry.playPending = true;
+          audio
+            .play()
+            .then(() => {
+              entry.playPending = false;
+            })
+            .catch(() => {
+              entry.playPending = false;
+            });
         }
       } else if (slideElapsedSec >= endSec && !el.audioLoop && !audio.paused) {
         audio.pause();
@@ -2649,6 +2750,17 @@ export const PreviewPlayerModal: React.FC<PreviewPlayerModalProps> = ({
                       : el.type === 'button'
                       ? '0 16px'
                       : '4px',
+                  ...(el.glassmorphism
+                    ? {
+                        background:
+                          'linear-gradient(135deg, rgba(255,255,255,0.78) 0%, rgba(241,245,249,0.54) 100%)',
+                        backdropFilter: 'blur(18px) saturate(165%)',
+                        WebkitBackdropFilter: 'blur(18px) saturate(165%)',
+                        border: '1.5px solid rgba(255,255,255,0.88)',
+                        boxShadow:
+                          '0 24px 48px -12px rgba(15,23,42,0.28), inset 0 1px 0 rgba(255,255,255,0.92)',
+                      }
+                    : {}),
                 }}
               >
                 {fx.bevelHighlightGradient && (
@@ -5252,6 +5364,7 @@ export const PreviewPlayerModal: React.FC<PreviewPlayerModalProps> = ({
                 {overlayLayer && (
                   <>
                     {(overlayLayer.dimBaseLayer ||
+                      overlayLayer.backdropBlurPx ||
                       overlayLayer.preventBaseClick ||
                       overlayLayer.closeOnOutsideClick !== false) && (
                       <div
@@ -5260,9 +5373,27 @@ export const PreviewPlayerModal: React.FC<PreviewPlayerModalProps> = ({
                             ? () => setActiveLayerId(null)
                             : undefined
                         }
-                        className={`absolute inset-0 z-30 ${
-                          overlayLayer.dimBaseLayer ? 'bg-slate-950/55 backdrop-blur-[1px]' : 'bg-transparent'
-                        }`}
+                        style={{
+                          backgroundColor:
+                            overlayLayer.templateType === 'lightbox-media'
+                              ? 'rgba(15, 23, 42, 0.78)'
+                              : overlayLayer.templateType === 'glass-card'
+                              ? 'rgba(15, 23, 42, 0.16)'
+                              : overlayLayer.dimBaseLayer
+                              ? 'rgba(2, 6, 23, 0.55)'
+                              : 'transparent',
+                          backdropFilter: overlayLayer.backdropBlurPx
+                            ? `blur(${overlayLayer.backdropBlurPx}px)`
+                            : overlayLayer.dimBaseLayer
+                            ? 'blur(2px)'
+                            : undefined,
+                          WebkitBackdropFilter: overlayLayer.backdropBlurPx
+                            ? `blur(${overlayLayer.backdropBlurPx}px)`
+                            : overlayLayer.dimBaseLayer
+                            ? 'blur(2px)'
+                            : undefined,
+                        }}
+                        className="absolute inset-0 z-30"
                       />
                     )}
                     <div
@@ -5283,16 +5414,30 @@ export const PreviewPlayerModal: React.FC<PreviewPlayerModalProps> = ({
                           {renderPlayElement(el)}
                         </div>
                       ))}
-                      {overlayLayer.showCloseButton && (
-                        <button
-                          type="button"
-                          onClick={() => setActiveLayerId(null)}
-                          aria-label={`Tutup layer ${overlayLayer.name}`}
-                          className="pointer-events-auto absolute top-3 right-3 w-8 h-8 rounded-full bg-slate-900/85 hover:bg-slate-900 text-white border border-white/25 shadow-lg flex items-center justify-center transition-transform hover:scale-105"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
+                      {overlayLayer.carouselConfig && (
+                        <CarouselLayerOverlay
+                          config={overlayLayer.carouselConfig}
+                          onClose={() => setActiveLayerId(null)}
+                        />
                       )}
+                      {overlayLayer.lightboxConfig && (
+                        <LightboxMediaOverlay
+                          config={overlayLayer.lightboxConfig}
+                          onClose={() => setActiveLayerId(null)}
+                        />
+                      )}
+                      {overlayLayer.showCloseButton &&
+                        !overlayLayer.carouselConfig &&
+                        !overlayLayer.lightboxConfig && (
+                          <button
+                            type="button"
+                            onClick={() => setActiveLayerId(null)}
+                            aria-label={`Tutup layer ${overlayLayer.name}`}
+                            className="pointer-events-auto absolute top-3 right-3 w-8 h-8 rounded-full bg-slate-900/85 hover:bg-slate-900 text-white border border-white/25 shadow-lg flex items-center justify-center transition-transform hover:scale-105"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        )}
                       {overlayLayer.audio?.src && (
                         <button
                           type="button"

@@ -84,6 +84,7 @@ import {
   AnimationType,
   ElementAnimation,
   ElementFontFamily,
+  MotionPathConfig,
   ElementType,
   EmphasisAnimationType,
   ExitAnimationType,
@@ -98,6 +99,7 @@ import {
   SoundEffectTrigger,
 } from '../types/course';
 import {
+  getSoundEffectMeta,
   SOUND_EFFECT_CATALOG,
   SOUND_EFFECT_CATEGORIES,
   SoundEffectCategory,
@@ -233,7 +235,10 @@ interface RibbonHeaderProps {
   onApplyExitAnimation?: (exit: ExitAnimationType) => void;
   onApplyEmphasis: (emphasis: EmphasisAnimationType) => void;
   activeMotionPath?: MotionPathType;
+  selectedElementMotionPath?: MotionPathConfig | null;
   onApplyMotionPath?: (type: MotionPathType) => void;
+  onUpdateMotionPath?: (patch: Partial<MotionPathConfig>) => void;
+  onTestMotionPath?: () => void;
   onHoverPreviewAnimation?: (
     preview: {
       entrance?: AnimationType;
@@ -242,6 +247,8 @@ interface RibbonHeaderProps {
     } | null
   ) => void;
   onUpdateAnimationTiming: (patch: Partial<ElementAnimation>) => void;
+  selectedElementDuration?: number;
+  onUpdateElementDuration?: (durationSec: number) => void;
   onCopyAnimation?: () => void;
   isAnimationPainterActive?: boolean;
   selectedElementAnim: ElementAnimation | null;
@@ -276,6 +283,9 @@ interface RibbonHeaderProps {
   isFormatPainterActive?: boolean;
   onAddTimelineSfx?: (sfxId: string) => void;
   onApplyObjectSfx?: (sfxId: string, trigger: SoundEffectTrigger) => void;
+  selectedElementSfx?: { sfxId: string; trigger: SoundEffectTrigger; volume?: number } | null;
+  onUpdateObjectSfxVolume?: (volume: number) => void;
+  onRemoveObjectSfx?: () => void;
   onOpenTriggerWizardWithSfx?: (sfxId: string) => void;
   selectedElementName?: string | null;
   playheadTime?: number;
@@ -352,9 +362,14 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
   onApplyExitAnimation,
   onApplyEmphasis,
   activeMotionPath = 'none',
+  selectedElementMotionPath = null,
   onApplyMotionPath,
+  onUpdateMotionPath,
+  onTestMotionPath,
   onHoverPreviewAnimation,
   onUpdateAnimationTiming,
+  selectedElementDuration = 5,
+  onUpdateElementDuration,
   onCopyAnimation,
   isAnimationPainterActive,
   selectedElementAnim,
@@ -389,6 +404,9 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
   isFormatPainterActive = false,
   onAddTimelineSfx,
   onApplyObjectSfx,
+  selectedElementSfx = null,
+  onUpdateObjectSfxVolume,
+  onRemoveObjectSfx,
   onOpenTriggerWizardWithSfx,
   selectedElementName = null,
   playheadTime = 0,
@@ -1678,7 +1696,7 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
                 ENTRANCE_ANIMATIONS,
                 effectivePrefs,
                 'entrance',
-                4
+                3
               );
               const quickEntrances = [
                 ...(noneAnim ? [noneAnim] : []),
@@ -1687,7 +1705,7 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
               return (
               <>
                 {onOpenAutoChoreograph && (
-                  <StorylineGroup label="Sutradara 1-Klik">
+                  <StorylineGroup label="Sutradara">
                     <button
                       type="button"
                       onClick={onOpenAutoChoreograph}
@@ -1697,14 +1715,6 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
                       <Wand2 className="w-4 h-4 text-sky-100" />
                       <span>Auto Animasi</span>
                     </button>
-                    {!hasSelectedElement && (
-                      <div
-                        data-testid="animations-select-hint"
-                        className="ml-1 px-2 py-1 rounded-lg bg-sky-50/90 border border-sky-200/90 text-[9.5px] text-sky-900 leading-tight max-w-[116px]"
-                      >
-                        Pilih objek di kanvas untuk animasi manual
-                      </div>
-                    )}
                   </StorylineGroup>
                 )}
                 <StorylineGroup label={`★ Rekomendasi Entrance (${ENTRANCE_ANIMATIONS.length - 1})`}>
@@ -1791,7 +1801,7 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
                 {onApplyExitAnimation && (
                   <StorylineGroup label={`Exit (${EXIT_ANIMATIONS.length})`}>
                     <div className="flex items-center gap-1">
-                      {(['none', 'fade-out', 'zoom-out'] as ExitAnimationType[]).map((exitId) => {
+                      {(['none', 'fade-out'] as ExitAnimationType[]).map((exitId) => {
                         const preset = EXIT_ANIMATIONS.find((x) => x.id === exitId)!;
                         const isActive = activeExit === exitId;
                         return (
@@ -1913,9 +1923,9 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
                 )}
 
                 <StorylineGroup label="Timing & Easing">
-                  <div className="grid grid-cols-4 gap-1 items-center text-[10px]">
+                  <div className="flex items-center gap-1 text-[9.5px]">
                     <label className="flex flex-col gap-0.5">
-                      <span className="text-slate-500">Masuk (s)</span>
+                      <span className="text-slate-500 whitespace-nowrap">Masuk (s)</span>
                       <input
                         type="number"
                         step="0.1"
@@ -1928,11 +1938,11 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
                             durationMs: Math.max(150, Math.round(Number(e.target.value) * 1000)),
                           })
                         }
-                        className="w-12 px-1 py-0.5 rounded border border-slate-300 bg-white font-mono text-[11px] disabled:opacity-40"
+                        className="w-[46px] px-1 py-0.5 rounded border border-slate-300 bg-white font-mono text-[10.5px] disabled:opacity-40"
                       />
                     </label>
                     <label className="flex flex-col gap-0.5">
-                      <span className="text-slate-500">Keluar (s)</span>
+                      <span className="text-slate-500 whitespace-nowrap">Keluar (s)</span>
                       <input
                         type="number"
                         step="0.1"
@@ -1948,11 +1958,11 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
                             ),
                           })
                         }
-                        className="w-12 px-1 py-0.5 rounded border border-slate-300 bg-white font-mono text-[11px] disabled:opacity-40"
+                        className="w-[46px] px-1 py-0.5 rounded border border-slate-300 bg-white font-mono text-[10.5px] disabled:opacity-40"
                       />
                     </label>
                     <label className="flex flex-col gap-0.5">
-                      <span className="text-slate-500">Muncul (s)</span>
+                      <span className="text-slate-500 whitespace-nowrap">Muncul (s)</span>
                       <input
                         type="number"
                         step="0.1"
@@ -1967,11 +1977,27 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
                             delayMs: Math.round(sec * 1000),
                           });
                         }}
-                        className="w-12 px-1 py-0.5 rounded border border-slate-300 bg-white font-mono text-[11px] disabled:opacity-40"
+                        className="w-[46px] px-1 py-0.5 rounded border border-slate-300 bg-white font-mono text-[10.5px] disabled:opacity-40"
                       />
                     </label>
                     <label className="flex flex-col gap-0.5">
-                      <span className="text-slate-500">Easing</span>
+                      <span className="text-slate-500 whitespace-nowrap">Tampil (s)</span>
+                      <input
+                        type="number"
+                        step="0.2"
+                        min={0.5}
+                        max={Math.max(120, Math.round(activeSlideDuration))}
+                        disabled={!hasSelectedElement || !onUpdateElementDuration}
+                        value={Number((selectedElementDuration || 5).toFixed(1))}
+                        onChange={(e) => {
+                          const dur = Math.max(0.5, Math.min(120, Number(e.target.value) || 0.5));
+                          onUpdateElementDuration?.(Number(dur.toFixed(1)));
+                        }}
+                        className="w-[46px] px-1 py-0.5 rounded border border-slate-300 bg-white font-mono text-[10.5px] disabled:opacity-40"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-0.5">
+                      <span className="text-slate-500 whitespace-nowrap">Easing</span>
                       <select
                         disabled={!hasSelectedElement}
                         value={activeEasing}
@@ -1980,7 +2006,7 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
                             easing: e.target.value as AnimationEasing,
                           })
                         }
-                        className="w-20 px-1 py-0.5 rounded border border-slate-300 bg-white text-[11px] disabled:opacity-40"
+                        className="w-[78px] px-1 py-0.5 rounded border border-slate-300 bg-white text-[10.5px] disabled:opacity-40"
                       >
                         {ANIMATION_EASINGS.map((ease) => (
                           <option key={ease.id} value={ease.id}>
@@ -4088,18 +4114,72 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
                 )}
               </div>
 
+              {/* Active Object SFX Strip (Volume & Remove in one place on Navbar) */}
+              {hasSelectedElement && selectedElementSfx?.sfxId && (() => {
+                const attachedMeta = getSoundEffectMeta(selectedElementSfx.sfxId);
+                return (
+                  <div className="px-4 py-2 border-b border-sky-200/80 bg-sky-50/80 flex flex-wrap items-center justify-between gap-2 shrink-0 text-[11px]">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="px-1.5 py-0.5 rounded bg-sky-600 text-white text-[9.5px] font-bold">
+                        Terpasang
+                      </span>
+                      <span className="font-semibold text-slate-900 truncate">
+                        {attachedMeta?.name ?? selectedElementSfx.sfxId}
+                      </span>
+                      <span className="text-slate-500 text-[10px]">
+                        ({selectedElementSfx.trigger === 'on-click'
+                          ? 'Saat Klik'
+                          : selectedElementSfx.trigger === 'both'
+                          ? 'Muncul & Klik'
+                          : 'Saat Muncul'})
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {onUpdateObjectSfxVolume && (
+                        <label className="flex items-center gap-1.5 text-[10px] text-slate-600">
+                          <span>Vol</span>
+                          <input
+                            type="range"
+                            min={10}
+                            max={100}
+                            step={5}
+                            aria-label="Volume Efek Suara Objek"
+                            value={Math.round((selectedElementSfx.volume ?? 0.75) * 100)}
+                            onChange={(e) => onUpdateObjectSfxVolume(Number(e.target.value) / 100)}
+                            className="w-20 accent-[#0078B8] cursor-pointer"
+                          />
+                          <span className="font-mono w-7 text-right">
+                            {Math.round((selectedElementSfx.volume ?? 0.75) * 100)}%
+                          </span>
+                        </label>
+                      )}
+                      {onRemoveObjectSfx && (
+                        <button
+                          type="button"
+                          onClick={onRemoveObjectSfx}
+                          className="px-2 py-0.5 rounded border border-red-200 bg-white hover:bg-red-50 text-red-600 text-[10px] font-semibold transition-colors"
+                        >
+                          Hapus SFX
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
+
               {/* 11 SFX Grid */}
               <div className="p-3 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {SOUND_EFFECT_CATALOG.filter(
                   (sfx) => sfxFilterCategory === 'Semua' || sfx.category === sfxFilterCategory
                 ).map((sfx) => {
                   const isJustAdded = recentInsertedSfxId === sfx.id;
+                  const isAttachedToObj = selectedElementSfx?.sfxId === sfx.id;
                   return (
                     <div
                       key={sfx.id}
                       data-testid={`insert-sfx-card-${sfx.id}`}
                       className={`rounded-xl border p-2.5 flex flex-col justify-between gap-2 transition-all ${
-                        isJustAdded
+                        isJustAdded || isAttachedToObj
                           ? 'bg-violet-50/90 border-violet-400 shadow-xs'
                           : 'bg-white/95 border-slate-200 hover:border-violet-300 hover:shadow-2xs'
                       }`}
@@ -4259,6 +4339,98 @@ export const RibbonHeader: React.FC<RibbonHeaderProps> = ({
                   );
                 })}
               </div>
+              {activeMotionPath !== 'none' &&
+                selectedElementMotionPath &&
+                onUpdateMotionPath && (
+                  <div className="pt-2.5 border-t border-slate-200/80 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10.5px] font-bold text-slate-800">
+                        Pengaturan Jalur Aktif
+                      </span>
+                      {onTestMotionPath && (
+                        <button
+                          type="button"
+                          data-testid="ribbon-test-motion-path"
+                          onClick={onTestMotionPath}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-700 text-white text-[10px] font-semibold transition-colors"
+                        >
+                          <Play className="w-2.5 h-2.5 fill-current" />
+                          <span>Tes Jalur</span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5 font-mono">
+                      <label className="block">
+                        <span className="block font-sans text-[10px] text-slate-500 mb-0.5">
+                          Jarak X (px)
+                        </span>
+                        <input
+                          type="number"
+                          step="10"
+                          value={Math.round(selectedElementMotionPath.dx)}
+                          onChange={(e) =>
+                            onUpdateMotionPath({ dx: Number(e.target.value) || 0 })
+                          }
+                          className="w-full px-1.5 py-1 rounded border border-slate-200 bg-white text-[11px] tabular-nums"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="block font-sans text-[10px] text-slate-500 mb-0.5">
+                          Jarak Y (px)
+                        </span>
+                        <input
+                          type="number"
+                          step="10"
+                          value={Math.round(selectedElementMotionPath.dy)}
+                          onChange={(e) =>
+                            onUpdateMotionPath({ dy: Number(e.target.value) || 0 })
+                          }
+                          className="w-full px-1.5 py-1 rounded border border-slate-200 bg-white text-[11px] tabular-nums"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="block font-sans text-[10px] text-slate-500 mb-0.5">
+                          Durasi (ms)
+                        </span>
+                        <input
+                          type="number"
+                          step="100"
+                          min={300}
+                          max={12000}
+                          value={selectedElementMotionPath.durationMs}
+                          onChange={(e) =>
+                            onUpdateMotionPath({
+                              durationMs: Math.max(300, Number(e.target.value) || 1600),
+                            })
+                          }
+                          className="w-full px-1.5 py-1 rounded border border-slate-200 bg-white text-[11px] tabular-nums"
+                        />
+                      </label>
+                    </div>
+                    <div className="flex items-center justify-between text-[10.5px] text-slate-700">
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(selectedElementMotionPath.repeat)}
+                          onChange={(e) => onUpdateMotionPath({ repeat: e.target.checked })}
+                          className="rounded border-slate-300 text-sky-600"
+                        />
+                        Ulangi (Loop)
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(selectedElementMotionPath.autoReverse)}
+                          onChange={(e) =>
+                            onUpdateMotionPath({ autoReverse: e.target.checked })
+                          }
+                          className="rounded border-slate-300 text-sky-600"
+                        />
+                        Bolak-Balik
+                      </label>
+                    </div>
+                  </div>
+                )}
             </div>
           )}
           {/* Modern Storyline 360 Hotspot Picker Popover (zero arsir — sleek glowing radar zones) */}

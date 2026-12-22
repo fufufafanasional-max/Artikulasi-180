@@ -1701,8 +1701,219 @@ ${isChromeless ? `  <div class="chromeless-progress"><div id="progressBar" style
       if (ov) {
         const mask = document.createElement('div');
         mask.className = ov.transitionIn && ov.transitionIn !== 'none' ? 'trans-' + ov.transitionIn : 'trans-fade';
-        mask.style.cssText = 'position:absolute;inset:0;background:rgba(15,23,42,.45);z-index:20';
+        const isLightbox = ov.templateType === 'lightbox-media' || Boolean(ov.lightboxConfig);
+        const isGlass = ov.templateType === 'glass-card';
+        const bgMask = isLightbox
+          ? 'rgba(15,23,42,.78)'
+          : isGlass
+          ? 'rgba(15,23,42,.16)'
+          : ov.dimBaseLayer === false
+          ? 'transparent'
+          : 'rgba(15,23,42,.48)';
+        const blurCss = ov.backdropBlurPx ? 'backdrop-filter:blur(' + ov.backdropBlurPx + 'px);-webkit-backdrop-filter:blur(' + ov.backdropBlurPx + 'px);' : '';
+        mask.style.cssText = 'position:absolute;inset:0;background:' + bgMask + ';' + blurCss + 'z-index:20;';
+        if (ov.closeOnOutsideClick !== false) {
+          mask.onclick = (ev) => {
+            if (ev.target === mask) { activeOverlayId = null; render(); }
+          };
+        }
         renderElements(mask, ov.elements || [], slide, true);
+
+        // Built-in Kartu Bertahap (Mini Carousel) Runtime
+        if (ov.carouselConfig && Array.isArray(ov.carouselConfig.steps) && ov.carouselConfig.steps.length > 0) {
+          let curStep = 0;
+          const cfg = ov.carouselConfig;
+          const accent = cfg.accentColor || '#2563EB';
+          const wrap = document.createElement('div');
+          wrap.style.cssText = 'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;pointer-events:none;';
+          const card = document.createElement('div');
+          card.style.cssText = 'pointer-events:auto;width:620px;max-width:94%;border-radius:16px;background:#fff;border:1px solid rgba(226,232,240,.9);box-shadow:0 24px 60px rgba(15,23,42,.34);overflow:hidden;color:#0F172A;font-family:Inter,system-ui,sans-serif;';
+          card.onclick = (e) => e.stopPropagation();
+
+          const renderCarousel = () => {
+            const st = cfg.steps[curStep] || cfg.steps[0];
+            const total = cfg.steps.length;
+            const pct = Math.round(((curStep + 1) / total) * 100);
+            card.innerHTML = '';
+
+            const hdr = document.createElement('div');
+            hdr.style.cssText = 'padding:18px 22px 10px;display:flex;align-items:center;justify-content:space-between;gap:10px;';
+            const hdrL = document.createElement('div');
+            hdrL.style.cssText = 'display:flex;align-items:center;gap:10px;min-width:0;';
+            const pill = document.createElement('span');
+            pill.textContent = 'Langkah ' + (curStep + 1) + ' dari ' + total;
+            pill.style.cssText = 'padding:4px 10px;border-radius:999px;background:#EFF6FF;color:' + accent + ';font-size:11px;font-weight:700;white-space:nowrap;';
+            const ttl = document.createElement('div');
+            ttl.textContent = cfg.title || 'Kartu Bertahap';
+            ttl.style.cssText = 'font-size:15px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+            hdrL.appendChild(pill);
+            hdrL.appendChild(ttl);
+            const xBtn = document.createElement('button');
+            xBtn.textContent = '✕';
+            xBtn.style.cssText = 'width:28px;height:28px;border:none;border-radius:999px;background:transparent;color:#64748B;cursor:pointer;font-size:14px;';
+            xBtn.onclick = () => { activeOverlayId = null; render(); };
+            hdr.appendChild(hdrL);
+            hdr.appendChild(xBtn);
+            card.appendChild(hdr);
+
+            const barOuter = document.createElement('div');
+            barOuter.style.cssText = 'margin:0 22px 14px;height:6px;border-radius:999px;background:#E2E8F0;overflow:hidden;';
+            const barInner = document.createElement('div');
+            barInner.style.cssText = 'height:100%;border-radius:999px;background:' + accent + ';width:' + pct + '%;transition:width .25s ease;';
+            barOuter.appendChild(barInner);
+            card.appendChild(barOuter);
+
+            const body = document.createElement('div');
+            body.style.cssText = 'padding:0 22px 18px;display:grid;grid-template-columns:180px 1fr;gap:18px;align-items:center;min-height:190px;';
+            const mediaBox = document.createElement('div');
+            mediaBox.style.cssText = 'height:176px;border-radius:12px;background:#EFF6FF;border:1px solid #DBEAFE;display:flex;align-items:center;justify-content:center;overflow:hidden;';
+            const safeImg = isSafeImgSrc(st.imageSrc);
+            if (safeImg) {
+              const img = document.createElement('img');
+              img.src = safeImg;
+              img.alt = st.heading || '';
+              img.style.cssText = 'width:100%;height:100%;object-fit:cover;';
+              mediaBox.appendChild(img);
+            } else {
+              const numBadge = document.createElement('div');
+              numBadge.textContent = String(curStep + 1);
+              numBadge.style.cssText = 'width:64px;height:64px;border-radius:20px;background:' + accent + ';color:#fff;font-size:28px;font-weight:800;display:flex;align-items:center;justify-content:center;box-shadow:0 12px 24px rgba(37,99,235,.28);';
+              mediaBox.appendChild(numBadge);
+            }
+            const txtCol = document.createElement('div');
+            txtCol.style.cssText = 'display:flex;flex-direction:column;gap:10px;';
+            const h4 = document.createElement('div');
+            h4.textContent = st.heading || '';
+            h4.style.cssText = 'font-size:16px;font-weight:700;color:#0F172A;';
+            const p = document.createElement('div');
+            p.textContent = st.body || '';
+            p.style.cssText = 'font-size:13px;line-height:1.55;color:#475569;white-space:pre-line;';
+            txtCol.appendChild(h4);
+            txtCol.appendChild(p);
+            if (st.tip) {
+              const tipBox = document.createElement('div');
+              tipBox.textContent = '💡 Tips: ' + st.tip;
+              tipBox.style.cssText = 'padding:9px 12px;border-radius:10px;background:#F8FAFC;border:1px solid #E2E8F0;font-size:12px;color:#334155;';
+              txtCol.appendChild(tipBox);
+            }
+            body.appendChild(mediaBox);
+            body.appendChild(txtCol);
+            card.appendChild(body);
+
+            const ftr = document.createElement('div');
+            ftr.style.cssText = 'padding:12px 22px;border-top:1px solid #F1F5F9;background:#F8FAFC;display:flex;align-items:center;justify-content:space-between;';
+            const prevB = document.createElement('button');
+            prevB.textContent = '‹ Sebelumnya';
+            prevB.disabled = curStep === 0;
+            prevB.style.cssText = 'padding:7px 14px;border-radius:8px;border:1px solid #CBD5E1;background:#fff;color:#334155;font-size:12px;font-weight:600;cursor:pointer;opacity:' + (curStep === 0 ? '.4' : '1') + ';';
+            prevB.onclick = () => { if (curStep > 0) { curStep--; renderCarousel(); } };
+
+            const dots = document.createElement('div');
+            dots.style.cssText = 'display:flex;align-items:center;gap:6px;';
+            cfg.steps.forEach((_, di) => {
+              const dot = document.createElement('button');
+              dot.style.cssText = 'height:8px;border:none;border-radius:999px;cursor:pointer;transition:all .2s;width:' + (di === curStep ? '18px' : '8px') + ';background:' + (di === curStep ? accent : '#CBD5E1') + ';';
+              dot.onclick = () => { curStep = di; renderCarousel(); };
+              dots.appendChild(dot);
+            });
+
+            const nextB = document.createElement('button');
+            const isLast = curStep === total - 1;
+            nextB.textContent = isLast ? 'Selesai ✓' : 'Berikutnya ›';
+            nextB.style.cssText = 'padding:7px 16px;border-radius:8px;border:none;background:' + accent + ';color:#fff;font-size:12px;font-weight:600;cursor:pointer;';
+            nextB.onclick = () => {
+              if (isLast) { activeOverlayId = null; render(); }
+              else { curStep++; renderCarousel(); }
+            };
+
+            ftr.appendChild(prevB);
+            ftr.appendChild(dots);
+            ftr.appendChild(nextB);
+            card.appendChild(ftr);
+          };
+          renderCarousel();
+          wrap.appendChild(card);
+          mask.appendChild(wrap);
+        }
+
+        // Built-in Lightbox Media (Zoom Penuh) Runtime
+        if (ov.lightboxConfig) {
+          const lb = ov.lightboxConfig;
+          let lbZoom = 1;
+          const wrap = document.createElement('div');
+          wrap.style.cssText = 'position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;gap:10px;pointer-events:none;';
+          const bar = document.createElement('div');
+          bar.style.cssText = 'pointer-events:auto;width:740px;max-width:94%;display:flex;align-items:center;justify-content:flex-end;gap:8px;';
+          bar.onclick = (e) => e.stopPropagation();
+
+          const mediaFrame = document.createElement('div');
+          mediaFrame.style.cssText = 'pointer-events:auto;width:740px;max-width:94%;height:368px;border-radius:16px;background:rgba(2,6,23,.9);border:1px solid rgba(255,255,255,.22);box-shadow:0 28px 70px rgba(0,0,0,.55);overflow:hidden;display:flex;align-items:center;justify-content:center;';
+          mediaFrame.onclick = (e) => e.stopPropagation();
+
+          let zoomImg = null;
+          const zoomLbl = document.createElement('span');
+          zoomLbl.textContent = '100%';
+          zoomLbl.style.cssText = 'color:#fff;font-size:11px;font-weight:700;font-family:monospace;padding:0 6px;';
+          const applyLbZoom = (nextZ) => {
+            lbZoom = Math.max(1, Math.min(2.5, Number(nextZ.toFixed(2))));
+            zoomLbl.textContent = Math.round(lbZoom * 100) + '%';
+            if (zoomImg) zoomImg.style.transform = 'scale(' + lbZoom + ')';
+          };
+
+          if (lb.mediaType === 'video' && lb.src) {
+            const vid = document.createElement('video');
+            vid.src = lb.src;
+            vid.controls = true;
+            vid.style.cssText = 'width:100%;height:100%;object-fit:contain;';
+            mediaFrame.appendChild(vid);
+          } else {
+            const safeLbImg = isSafeImgSrc(lb.src);
+            if (safeLbImg) {
+              zoomImg = document.createElement('img');
+              zoomImg.src = safeLbImg;
+              zoomImg.alt = lb.caption || 'Lightbox Media';
+              zoomImg.style.cssText = 'max-width:100%;max-height:100%;object-fit:contain;transition:transform .22s ease;cursor:zoom-in;';
+              if (lb.allowZoom !== false) {
+                zoomImg.onclick = () => applyLbZoom(lbZoom > 1 ? 1 : 1.75);
+              }
+              mediaFrame.appendChild(zoomImg);
+            }
+          }
+
+          if (lb.allowZoom !== false && lb.mediaType !== 'video') {
+            const zPill = document.createElement('div');
+            zPill.style.cssText = 'display:flex;align-items:center;gap:4px;padding:4px 6px;border-radius:999px;background:rgba(15,23,42,.82);border:1px solid rgba(255,255,255,.22);';
+            const zOut = document.createElement('button');
+            zOut.textContent = '−';
+            zOut.style.cssText = 'width:26px;height:26px;border:none;border-radius:999px;background:rgba(255,255,255,.12);color:#fff;cursor:pointer;font-weight:700;';
+            zOut.onclick = () => applyLbZoom(lbZoom - 0.25);
+            const zIn = document.createElement('button');
+            zIn.textContent = '+';
+            zIn.style.cssText = 'width:26px;height:26px;border:none;border-radius:999px;background:rgba(255,255,255,.12);color:#fff;cursor:pointer;font-weight:700;';
+            zIn.onclick = () => applyLbZoom(lbZoom + 0.25);
+            zPill.appendChild(zOut);
+            zPill.appendChild(zoomLbl);
+            zPill.appendChild(zIn);
+            bar.appendChild(zPill);
+          }
+
+          const lbClose = document.createElement('button');
+          lbClose.textContent = '✕';
+          lbClose.style.cssText = 'width:34px;height:34px;border-radius:999px;border:1px solid rgba(255,255,255,.25);background:rgba(15,23,42,.88);color:#fff;cursor:pointer;font-size:14px;';
+          lbClose.onclick = () => { activeOverlayId = null; render(); };
+          bar.appendChild(lbClose);
+
+          wrap.appendChild(bar);
+          wrap.appendChild(mediaFrame);
+          if (lb.caption) {
+            const cap = document.createElement('div');
+            cap.textContent = lb.caption;
+            cap.style.cssText = 'pointer-events:auto;max-width:740px;padding:8px 16px;border-radius:12px;background:rgba(15,23,42,.78);border:1px solid rgba(255,255,255,.15);color:#F1F5F9;font-size:12px;text-align:center;';
+            wrap.appendChild(cap);
+          }
+          mask.appendChild(wrap);
+        }
+
         if (Array.isArray(ov.sfxCues)) {
           ov.sfxCues.forEach(function(cue) {
             const ms = Math.max(0, Math.round((Number(cue.timeSec) || 0) * 1000));
@@ -1710,12 +1921,14 @@ ${isChromeless ? `  <div class="chromeless-progress"><div id="progressBar" style
             window.__artikulasiAudioTimers.push(sfxTid);
           });
         }
-        const closeBtn = document.createElement('button');
-        closeBtn.textContent = '✕ Tutup';
-        closeBtn.className = 'btn';
-        closeBtn.style.cssText = 'position:absolute;top:16px;right:16px;z-index:30';
-        closeBtn.onclick = () => { activeOverlayId = null; render(); };
-        mask.appendChild(closeBtn);
+        if (ov.showCloseButton !== false && !ov.carouselConfig && !ov.lightboxConfig) {
+          const closeBtn = document.createElement('button');
+          closeBtn.textContent = '✕ Tutup';
+          closeBtn.className = 'btn';
+          closeBtn.style.cssText = 'position:absolute;top:16px;right:16px;z-index:30';
+          closeBtn.onclick = () => { activeOverlayId = null; render(); };
+          mask.appendChild(closeBtn);
+        }
         scene.appendChild(mask);
       }
     }
@@ -1913,13 +2126,36 @@ ${isChromeless ? `  <div class="chromeless-progress"><div id="progressBar" style
         if (el.audioAutostart !== false && !el.audioMuted) {
           const a = new Audio(el.src);
           const baseVol = typeof el.audioVolume === 'number' ? Math.max(0, Math.min(1, el.audioVolume)) : 0.9;
+          const trimStart = Math.max(0, Number(el.audioTrimStart) || 0);
+          const rawDur = Math.max(0.5, Number(el.audioDurationSeconds || el.duration) || 5);
+          const trimEnd = Math.min(rawDur, Math.max(trimStart + 0.3, Number(el.audioTrimEnd) || rawDur));
+          const clipDur = Math.max(0.3, Math.min(Number(el.duration) || rawDur, trimEnd - trimStart));
+          a.preload = 'auto';
           a.__baseVol = baseVol;
           a.volume = baseVol;
           a.muted = masterMuted;
           a.loop = Boolean(el.audioLoop);
           window.__artikulasiAudioObjs.push(a);
           const delayMs = Math.max(0, Math.round((el.startTime || 0) * 1000));
-          const tid = setTimeout(() => { a.play().catch(() => {}); }, delayMs);
+          const startPlayback = function() {
+            if (trimStart > 0 && Number.isFinite(a.duration) && a.duration > trimStart) {
+              try { a.currentTime = trimStart; } catch (_) {}
+            }
+            a.play().catch(function() {
+              const unlockObj = function() {
+                a.play().catch(function() {});
+                window.removeEventListener('pointerdown', unlockObj, true);
+                window.removeEventListener('keydown', unlockObj, true);
+              };
+              window.addEventListener('pointerdown', unlockObj, true);
+              window.addEventListener('keydown', unlockObj, true);
+            });
+            if (!el.audioLoop && clipDur > 0) {
+              const stopTid = setTimeout(function() { a.pause(); }, Math.round(clipDur * 1000));
+              window.__artikulasiAudioTimers.push(stopTid);
+            }
+          };
+          const tid = setTimeout(startPlayback, delayMs);
           window.__artikulasiAudioTimers.push(tid);
         }
         return;
@@ -2439,6 +2675,13 @@ ${isChromeless ? `  <div class="chromeless-progress"><div id="progressBar" style
           : el.type === 'callout'
           ? '16px'
           : '4px';
+        if (el.glassmorphism) {
+          d.style.background = 'linear-gradient(135deg, rgba(255,255,255,0.78) 0%, rgba(241,245,249,0.54) 100%)';
+          d.style.backdropFilter = 'blur(18px) saturate(165%)';
+          d.style.webkitBackdropFilter = 'blur(18px) saturate(165%)';
+          d.style.border = '1.5px solid rgba(255,255,255,0.88)';
+          d.style.boxShadow = '0 24px 48px -12px rgba(15,23,42,0.28), inset 0 1px 0 rgba(255,255,255,0.92)';
+        }
         if (el.type === 'button') {
           d.style.display = 'flex';
           d.style.alignItems = 'center';

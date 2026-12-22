@@ -653,6 +653,8 @@ export const SHAPE_CATALOG: ShapeDefinition[] = [
   },
 
   // ==================== 16 COLORFUL CLICK CURSORS & HAND POINTERS (GAMBAR 5 & 6) ====================
+  // All 16 icons animate ONLY their fingertip/pointer-tip accents (ripples, sparks, signal waves)
+  // while keeping the hand or cursor body completely static.
   {
     id: 'cursor-hand-rings',
     label: 'Tangan Klik Radar',
@@ -662,7 +664,7 @@ export const SHAPE_CATALOG: ShapeDefinition[] = [
     defaultWidth: 86,
     defaultHeight: 86,
     renderSvg: (fill, stroke, sw) =>
-      `<circle cx="44" cy="24" r="17" fill="none" stroke="${stroke}" stroke-width="${Math.max(2.6, sw)}" opacity="0.55" /><circle cx="44" cy="24" r="10" fill="none" stroke="${stroke}" stroke-width="${Math.max(2.6, sw)}" /><path d="M44,20 C48,20 51,23 51,27 L51,48 L59,46 C63,46 66,49 66,53 L73,52 C78,52 81,56 81,61 L81,73 C81,85 71,93 57,93 L43,93 C31,93 24,84 17,71 C14,66 16,60 21,59 C25,58 29,61 32,65 L37,70 L37,27 C37,23 40,20 44,20 Z" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(2.8, sw)}" stroke-linejoin="round" />`,
+      `<g class="ak-ripple-2" style="transform-origin:44px 24px"><circle cx="44" cy="24" r="17" fill="none" stroke="${stroke}" stroke-width="${Math.max(2.4, sw)}" /></g><g class="ak-ripple-1" style="transform-origin:44px 24px"><circle cx="44" cy="24" r="10.5" fill="none" stroke="${stroke}" stroke-width="${Math.max(2.6, sw)}" /></g><path d="M44,20 C48,20 51,23 51,27 L51,48 L59,46 C63,46 66,49 66,53 L73,52 C78,52 81,56 81,61 L81,73 C81,85 71,93 57,93 L43,93 C31,93 24,84 17,71 C14,66 16,60 21,59 C25,58 29,61 32,65 L37,70 L37,27 C37,23 40,20 44,20 Z" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(2.8, sw)}" stroke-linejoin="round" />`,
   },
   {
     id: 'cursor-hand-burst',
@@ -673,7 +675,7 @@ export const SHAPE_CATALOG: ShapeDefinition[] = [
     defaultWidth: 86,
     defaultHeight: 86,
     renderSvg: (fill, stroke, sw) =>
-      `<line x1="44" y1="6" x2="44" y2="15" stroke="${stroke}" stroke-width="${Math.max(3, sw)}" stroke-linecap="round" /><line x1="28" y1="12" x2="34" y2="19" stroke="${stroke}" stroke-width="${Math.max(3, sw)}" stroke-linecap="round" /><line x1="60" y1="12" x2="54" y2="19" stroke="${stroke}" stroke-width="${Math.max(3, sw)}" stroke-linecap="round" /><line x1="21" y1="26" x2="29" y2="27" stroke="${stroke}" stroke-width="${Math.max(3, sw)}" stroke-linecap="round" /><line x1="67" y1="26" x2="59" y2="27" stroke="${stroke}" stroke-width="${Math.max(3, sw)}" stroke-linecap="round" /><path d="M44,23 C48,23 51,26 51,30 L51,49 L59,47 C63,47 66,50 66,54 L73,53 C78,53 81,57 81,62 L81,74 C81,86 71,94 57,94 L43,94 C31,94 24,85 17,72 C14,67 16,61 21,60 C25,59 29,62 32,66 L37,71 L37,30 C37,26 40,23 44,23 Z" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(2.8, sw)}" stroke-linejoin="round" />`,
+      `<g class="ak-spark" style="transform-origin:44px 24px"><line x1="44" y1="5" x2="44" y2="14" stroke="${stroke}" stroke-width="${Math.max(3, sw)}" stroke-linecap="round" /><line x1="27" y1="11" x2="33" y2="18" stroke="${stroke}" stroke-width="${Math.max(3, sw)}" stroke-linecap="round" /><line x1="61" y1="11" x2="55" y2="18" stroke="${stroke}" stroke-width="${Math.max(3, sw)}" stroke-linecap="round" /><line x1="20" y1="25" x2="28" y2="26" stroke="${stroke}" stroke-width="${Math.max(3, sw)}" stroke-linecap="round" /><line x1="68" y1="25" x2="60" y2="26" stroke="${stroke}" stroke-width="${Math.max(3, sw)}" stroke-linecap="round" /></g><path d="M44,23 C48,23 51,26 51,30 L51,49 L59,47 C63,47 66,50 66,54 L73,53 C78,53 81,57 81,62 L81,74 C81,86 71,94 57,94 L43,94 C31,94 24,85 17,72 C14,67 16,61 21,60 C25,59 29,62 32,66 L37,71 L37,30 C37,26 40,23 44,23 Z" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(2.8, sw)}" stroke-linejoin="round" />`,
   },
   {
     id: 'cursor-hand-pixel',
@@ -684,7 +686,7 @@ export const SHAPE_CATALOG: ShapeDefinition[] = [
     defaultWidth: 84,
     defaultHeight: 84,
     renderSvg: (fill, stroke, sw) =>
-      `<polygon points="38,10 50,10 50,42 62,42 62,48 74,48 74,56 84,56 84,80 76,80 76,90 34,90 34,82 24,82 24,72 16,72 16,56 28,56 28,62 38,62" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(3, sw)}" stroke-linejoin="miter" />`,
+      `<g class="ak-ripple-2" style="transform-origin:44px 16px"><circle cx="44" cy="16" r="14" fill="none" stroke="${stroke}" stroke-width="2.4" stroke-dasharray="4 3" /></g><g class="ak-ripple-1" style="transform-origin:44px 16px"><circle cx="44" cy="16" r="8.5" fill="none" stroke="${stroke}" stroke-width="2.6" /></g><polygon points="38,16 50,16 50,45 62,45 62,51 74,51 74,58 84,58 84,81 76,81 76,91 34,91 34,83 24,83 24,73 16,73 16,58 28,58 28,64 38,64" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(3, sw)}" stroke-linejoin="miter" />`,
   },
   {
     id: 'cursor-hand-solid',
@@ -695,7 +697,7 @@ export const SHAPE_CATALOG: ShapeDefinition[] = [
     defaultWidth: 84,
     defaultHeight: 84,
     renderSvg: (fill, stroke, sw) =>
-      `<path d="M44,12 C49,12 53,16 53,21 L53,45 L62,43 C66,43 70,46 70,51 L77,50 C82,50 86,54 86,60 L86,73 C86,86 75,95 59,95 L42,95 C30,95 22,86 15,72 C12,67 14,60 20,58 C24,57 29,60 32,65 L35,69 L35,21 C35,16 39,12 44,12 Z" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(2.8, sw)}" stroke-linejoin="round" /><line x1="53" y1="53" x2="53" y2="66" stroke="${stroke}" stroke-width="2.6" stroke-linecap="round" /><line x1="65" y1="54" x2="65" y2="66" stroke="${stroke}" stroke-width="2.6" stroke-linecap="round" />`,
+      `<g class="ak-ripple-2" style="transform-origin:44px 20px"><circle cx="44" cy="20" r="15" fill="none" stroke="${stroke}" stroke-width="2.4" /></g><g class="ak-ripple-1" style="transform-origin:44px 20px"><circle cx="44" cy="20" r="9.5" fill="none" stroke="${stroke}" stroke-width="2.6" /></g><path d="M44,18 C49,18 53,22 53,27 L53,48 L62,46 C66,46 70,49 70,54 L77,53 C82,53 86,57 86,63 L86,75 C86,87 75,95 59,95 L42,95 C30,95 22,86 15,73 C12,68 14,62 20,60 C24,59 29,62 32,67 L35,71 L35,27 C35,22 39,18 44,18 Z" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(2.8, sw)}" stroke-linejoin="round" /><line x1="53" y1="56" x2="53" y2="68" stroke="${stroke}" stroke-width="2.6" stroke-linecap="round" /><line x1="65" y1="57" x2="65" y2="68" stroke="${stroke}" stroke-width="2.6" stroke-linecap="round" />`,
   },
   {
     id: 'cursor-hand-cuff',
@@ -706,7 +708,7 @@ export const SHAPE_CATALOG: ShapeDefinition[] = [
     defaultWidth: 86,
     defaultHeight: 86,
     renderSvg: (fill, stroke, sw) =>
-      `<g transform="rotate(-16 50 50)"><line x1="48" y1="4" x2="48" y2="12" stroke="${stroke}" stroke-width="3.2" stroke-linecap="round" /><line x1="33" y1="10" x2="38" y2="16" stroke="${stroke}" stroke-width="3.2" stroke-linecap="round" /><line x1="63" y1="10" x2="58" y2="16" stroke="${stroke}" stroke-width="3.2" stroke-linecap="round" /><path d="M48,18 C52,18 55,21 55,25 L55,44 L62,43 C66,43 69,46 69,50 L75,49 C79,49 82,53 82,57 L82,69 C82,76 76,81 68,81 L38,81 C31,81 26,75 22,67 C19,62 21,57 26,56 C30,55 33,58 36,61 L41,65 L41,25 C41,21 44,18 48,18 Z" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(2.8, sw)}" stroke-linejoin="round" /><rect x="34" y="81" width="40" height="12" rx="3" fill="${stroke}" /></g>`,
+      `<g transform="rotate(-16 50 50)"><g class="ak-spark" style="transform-origin:48px 18px"><line x1="48" y1="3" x2="48" y2="11" stroke="${stroke}" stroke-width="3.2" stroke-linecap="round" /><line x1="33" y1="9" x2="38" y2="15" stroke="${stroke}" stroke-width="3.2" stroke-linecap="round" /><line x1="63" y1="9" x2="58" y2="15" stroke="${stroke}" stroke-width="3.2" stroke-linecap="round" /></g><path d="M48,18 C52,18 55,21 55,25 L55,44 L62,43 C66,43 69,46 69,50 L75,49 C79,49 82,53 82,57 L82,69 C82,76 76,81 68,81 L38,81 C31,81 26,75 22,67 C19,62 21,57 26,56 C30,55 33,58 36,61 L41,65 L41,25 C41,21 44,18 48,18 Z" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(2.8, sw)}" stroke-linejoin="round" /><rect x="34" y="81" width="40" height="12" rx="3" fill="${stroke}" /></g>`,
   },
   {
     id: 'cursor-hand-wave',
@@ -717,7 +719,7 @@ export const SHAPE_CATALOG: ShapeDefinition[] = [
     defaultWidth: 86,
     defaultHeight: 86,
     renderSvg: (fill, stroke, sw) =>
-      `<path d="M27,24 A22,22 0 0,1 67,24" fill="none" stroke="${stroke}" stroke-width="${Math.max(3, sw)}" stroke-linecap="round" /><path d="M35,31 A13,13 0 0,1 59,31" fill="none" stroke="${stroke}" stroke-width="${Math.max(3, sw)}" stroke-linecap="round" /><path d="M47,33 C51,33 54,36 54,40 L54,55 L62,54 C66,54 69,57 69,61 L75,60 C79,60 82,63 82,68 L82,78 C82,88 73,95 60,95 L44,95 C33,95 26,87 19,75 C17,70 19,65 24,64 C28,63 31,66 34,70 L40,74 L40,40 C40,36 43,33 47,33 Z" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(2.8, sw)}" stroke-linejoin="round" />`,
+      `<g class="ak-ripple-2" style="transform-origin:47px 34px"><path d="M27,24 A22,22 0 0,1 67,24" fill="none" stroke="${stroke}" stroke-width="${Math.max(3, sw)}" stroke-linecap="round" /></g><g class="ak-ripple-1" style="transform-origin:47px 34px"><path d="M35,31 A13,13 0 0,1 59,31" fill="none" stroke="${stroke}" stroke-width="${Math.max(3, sw)}" stroke-linecap="round" /></g><path d="M47,33 C51,33 54,36 54,40 L54,55 L62,54 C66,54 69,57 69,61 L75,60 C79,60 82,63 82,68 L82,78 C82,88 73,95 60,95 L44,95 C33,95 26,87 19,75 C17,70 19,65 24,64 C28,63 31,66 34,70 L40,74 L40,40 C40,36 43,33 47,33 Z" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(2.8, sw)}" stroke-linejoin="round" />`,
   },
   {
     id: 'cursor-arrow-burst',
@@ -728,7 +730,7 @@ export const SHAPE_CATALOG: ShapeDefinition[] = [
     defaultWidth: 84,
     defaultHeight: 84,
     renderSvg: (fill, stroke, sw) =>
-      `<line x1="28" y1="6" x2="28" y2="15" stroke="${stroke}" stroke-width="3.2" stroke-linecap="round" /><line x1="12" y1="12" x2="19" y2="19" stroke="${stroke}" stroke-width="3.2" stroke-linecap="round" /><line x1="44" y1="12" x2="37" y2="19" stroke="${stroke}" stroke-width="3.2" stroke-linecap="round" /><line x1="6" y1="28" x2="15" y2="28" stroke="${stroke}" stroke-width="3.2" stroke-linecap="round" /><path d="M28,24 L82,58 L56,64 L68,88 L54,94 L42,70 L28,84 Z" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(3, sw)}" stroke-linejoin="round" />`,
+      `<g class="ak-spark" style="transform-origin:28px 24px"><line x1="28" y1="5" x2="28" y2="14" stroke="${stroke}" stroke-width="3.2" stroke-linecap="round" /><line x1="11" y1="11" x2="18" y2="18" stroke="${stroke}" stroke-width="3.2" stroke-linecap="round" /><line x1="45" y1="11" x2="38" y2="18" stroke="${stroke}" stroke-width="3.2" stroke-linecap="round" /><line x1="5" y1="27" x2="14" y2="27" stroke="${stroke}" stroke-width="3.2" stroke-linecap="round" /></g><path d="M28,24 L82,58 L56,64 L68,88 L54,94 L42,70 L28,84 Z" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(3, sw)}" stroke-linejoin="round" />`,
   },
   {
     id: 'cursor-arrow-rings',
@@ -739,7 +741,7 @@ export const SHAPE_CATALOG: ShapeDefinition[] = [
     defaultWidth: 84,
     defaultHeight: 84,
     renderSvg: (fill, stroke, sw) =>
-      `<circle cx="28" cy="26" r="19" fill="none" stroke="${stroke}" stroke-width="2.6" opacity="0.55" /><circle cx="28" cy="26" r="11" fill="none" stroke="${stroke}" stroke-width="2.8" /><path d="M28,26 L84,58 L57,64 L70,88 L56,94 L43,70 L28,84 Z" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(3, sw)}" stroke-linejoin="round" />`,
+      `<g class="ak-ripple-2" style="transform-origin:28px 26px"><circle cx="28" cy="26" r="18" fill="none" stroke="${stroke}" stroke-width="2.5" /></g><g class="ak-ripple-1" style="transform-origin:28px 26px"><circle cx="28" cy="26" r="10.5" fill="none" stroke="${stroke}" stroke-width="2.8" /></g><path d="M28,26 L84,58 L57,64 L70,88 L56,94 L43,70 L28,84 Z" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(3, sw)}" stroke-linejoin="round" />`,
   },
   {
     id: 'cursor-arrow-classic',
@@ -750,7 +752,7 @@ export const SHAPE_CATALOG: ShapeDefinition[] = [
     defaultWidth: 82,
     defaultHeight: 82,
     renderSvg: (fill, stroke, sw) =>
-      `<path d="M25,14 L85,54 L57,61 L71,88 L56,95 L42,68 L25,84 Z" fill="${stroke}" opacity="0.28" transform="translate(5,5)" /><path d="M21,10 L81,50 L53,57 L67,84 L52,91 L38,64 L21,80 Z" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(3, sw)}" stroke-linejoin="round" />`,
+      `<g class="ak-ripple-2" style="transform-origin:24px 18px"><circle cx="24" cy="18" r="15" fill="none" stroke="${stroke}" stroke-width="2.4" /></g><g class="ak-ripple-1" style="transform-origin:24px 18px"><circle cx="24" cy="18" r="9" fill="none" stroke="${stroke}" stroke-width="2.6" /></g><path d="M28,20 L84,56 L58,62 L71,88 L56,95 L43,69 L28,84 Z" fill="${stroke}" opacity="0.26" transform="translate(4,4)" /><path d="M24,18 L80,54 L54,60 L67,86 L52,93 L39,67 L24,82 Z" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(3, sw)}" stroke-linejoin="round" />`,
   },
   {
     id: 'cursor-arrow-pixel',
@@ -761,7 +763,7 @@ export const SHAPE_CATALOG: ShapeDefinition[] = [
     defaultWidth: 82,
     defaultHeight: 82,
     renderSvg: (fill, stroke, sw) =>
-      `<polygon points="22,10 30,10 30,18 38,18 38,26 46,26 46,34 54,34 54,42 62,42 62,50 72,50 72,58 54,58 54,68 62,68 62,80 54,80 54,90 44,90 44,78 36,78 36,68 28,68 28,76 22,76" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(2.8, sw)}" stroke-linejoin="miter" />`,
+      `<g class="ak-spark" style="transform-origin:26px 18px"><line x1="26" y1="4" x2="26" y2="11" stroke="${stroke}" stroke-width="3" stroke-linecap="square" /><line x1="12" y1="18" x2="19" y2="18" stroke="${stroke}" stroke-width="3" stroke-linecap="square" /><line x1="15" y1="8" x2="20" y2="13" stroke="${stroke}" stroke-width="3" stroke-linecap="square" /></g><polygon points="26,18 34,18 34,26 42,26 42,34 50,34 50,42 58,42 58,50 68,50 68,58 52,58 52,68 60,68 60,80 52,80 52,90 42,90 42,78 34,78 34,68 26,68" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(2.8, sw)}" stroke-linejoin="miter" />`,
   },
   {
     id: 'cursor-origami-paper',
@@ -772,7 +774,7 @@ export const SHAPE_CATALOG: ShapeDefinition[] = [
     defaultWidth: 84,
     defaultHeight: 84,
     renderSvg: (fill, stroke, sw) =>
-      `<polygon points="10,42 90,10 66,90 46,56" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(3, sw)}" stroke-linejoin="round" /><polygon points="90,10 46,56 66,90" fill="${stroke}" opacity="0.26" /><line x1="90" y1="10" x2="46" y2="56" stroke="${stroke}" stroke-width="${Math.max(2.4, sw * 0.8)}" />`,
+      `<g class="ak-ripple-2" style="transform-origin:84px 16px"><circle cx="84" cy="16" r="14" fill="none" stroke="${stroke}" stroke-width="2.4" /></g><g class="ak-ripple-1" style="transform-origin:84px 16px"><circle cx="84" cy="16" r="8.5" fill="none" stroke="${stroke}" stroke-width="2.6" /></g><polygon points="10,44 84,16 62,90 44,58" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(3, sw)}" stroke-linejoin="round" /><polygon points="84,16 44,58 62,90" fill="${stroke}" opacity="0.26" /><line x1="84" y1="16" x2="44" y2="58" stroke="${stroke}" stroke-width="${Math.max(2.4, sw * 0.8)}" />`,
   },
   {
     id: 'cursor-sharp-dart',
@@ -783,7 +785,7 @@ export const SHAPE_CATALOG: ShapeDefinition[] = [
     defaultWidth: 82,
     defaultHeight: 82,
     renderSvg: (fill, stroke, sw) =>
-      `<polygon points="18,12 86,52 50,58 26,88" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(3, sw)}" stroke-linejoin="round" /><polygon points="18,12 50,58 26,88" fill="#FFFFFF" opacity="0.24" />`,
+      `<g class="ak-spark" style="transform-origin:22px 18px"><line x1="22" y1="4" x2="22" y2="11" stroke="${stroke}" stroke-width="3" stroke-linecap="round" /><line x1="8" y1="18" x2="15" y2="18" stroke="${stroke}" stroke-width="3" stroke-linecap="round" /><line x1="11" y1="8" x2="16" y2="13" stroke="${stroke}" stroke-width="3" stroke-linecap="round" /><line x1="33" y1="8" x2="28" y2="13" stroke="${stroke}" stroke-width="3" stroke-linecap="round" /></g><polygon points="22,18 86,54 52,60 28,88" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(3, sw)}" stroke-linejoin="round" /><polygon points="22,18 52,60 28,88" fill="#FFFFFF" opacity="0.24" />`,
   },
   {
     id: 'cursor-radar-jet',
@@ -794,7 +796,7 @@ export const SHAPE_CATALOG: ShapeDefinition[] = [
     defaultWidth: 84,
     defaultHeight: 84,
     renderSvg: (fill, stroke, sw) =>
-      `<path d="M24,20 A16,16 0 0,0 24,42" fill="none" stroke="${stroke}" stroke-width="3" stroke-linecap="round" /><path d="M76,20 A16,16 0 0,1 76,42" fill="none" stroke="${stroke}" stroke-width="3" stroke-linecap="round" /><path d="M50,16 L80,86 Q50,68 20,86 Z" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(3, sw)}" stroke-linejoin="round" /><path d="M50,16 L50,74 Q66,76 80,86 Z" fill="${stroke}" opacity="0.24" />`,
+      `<g class="ak-ripple-2" style="transform-origin:50px 26px"><path d="M22,16 A20,20 0 0,0 22,44" fill="none" stroke="${stroke}" stroke-width="2.8" stroke-linecap="round" /><path d="M78,16 A20,20 0 0,1 78,44" fill="none" stroke="${stroke}" stroke-width="2.8" stroke-linecap="round" /></g><g class="ak-ripple-1" style="transform-origin:50px 26px"><path d="M30,22 A13,13 0 0,0 30,38" fill="none" stroke="${stroke}" stroke-width="3" stroke-linecap="round" /><path d="M70,22 A13,13 0 0,1 70,38" fill="none" stroke="${stroke}" stroke-width="3" stroke-linecap="round" /></g><path d="M50,16 L80,86 Q50,68 20,86 Z" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(3, sw)}" stroke-linejoin="round" /><path d="M50,16 L50,74 Q66,76 80,86 Z" fill="${stroke}" opacity="0.24" />`,
   },
   {
     id: 'cursor-chevron-double',
@@ -805,7 +807,7 @@ export const SHAPE_CATALOG: ShapeDefinition[] = [
     defaultWidth: 82,
     defaultHeight: 82,
     renderSvg: (fill, stroke, sw) =>
-      `<polyline points="20,40 76,22 58,78" fill="none" stroke="${fill}" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" /><polyline points="12,64 46,52 34,86" fill="none" stroke="${stroke}" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" opacity="0.75" />`,
+      `<g class="ak-ripple-2" style="transform-origin:76px 22px"><circle cx="76" cy="22" r="15" fill="none" stroke="${stroke}" stroke-width="2.6" /></g><g class="ak-ripple-1" style="transform-origin:76px 22px"><circle cx="76" cy="22" r="9" fill="none" stroke="${stroke}" stroke-width="2.8" /></g><polyline points="20,40 76,22 58,78" fill="none" stroke="${fill}" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" /><polyline points="12,64 46,52 34,86" fill="none" stroke="${stroke}" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" opacity="0.75" />`,
   },
   {
     id: 'cursor-diagonal-bold',
@@ -816,7 +818,7 @@ export const SHAPE_CATALOG: ShapeDefinition[] = [
     defaultWidth: 82,
     defaultHeight: 82,
     renderSvg: (fill, stroke, sw) =>
-      `<path d="M26,20 L84,20 L84,78 L66,78 L66,50 L28,88 L14,74 L52,36 L26,36 Z" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(2.6, sw)}" stroke-linejoin="round" />`,
+      `<g class="ak-spark" style="transform-origin:80px 22px"><line x1="80" y1="4" x2="80" y2="12" stroke="${stroke}" stroke-width="3.2" stroke-linecap="round" /><line x1="96" y1="22" x2="88" y2="22" stroke="${stroke}" stroke-width="3.2" stroke-linecap="round" /><line x1="93" y1="9" x2="87" y2="15" stroke="${stroke}" stroke-width="3.2" stroke-linecap="round" /></g><path d="M24,22 L80,22 L80,78 L64,78 L64,51 L27,88 L14,75 L51,38 L24,38 Z" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(2.6, sw)}" stroke-linejoin="round" />`,
   },
   {
     id: 'cursor-spark-pointer',
@@ -827,7 +829,7 @@ export const SHAPE_CATALOG: ShapeDefinition[] = [
     defaultWidth: 84,
     defaultHeight: 84,
     renderSvg: (fill, stroke, sw) =>
-      `<polygon points="22,6 26,16 36,16 28,22 31,32 22,26 13,32 16,22 8,16 18,16" fill="${stroke}" /><path d="M32,26 L88,54 L60,64 L74,88 L59,95 L45,71 L30,85 Z" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(3, sw)}" stroke-linejoin="round" />`,
+      `<g class="ak-ripple-1" style="transform-origin:24px 20px"><circle cx="24" cy="20" r="14" fill="none" stroke="${stroke}" stroke-width="2.4" /></g><g class="ak-spark" style="transform-origin:24px 20px"><polygon points="24,6 28,16 38,16 30,22 33,32 24,26 15,32 18,22 10,16 20,16" fill="${stroke}" /></g><path d="M32,26 L88,54 L60,64 L74,88 L59,95 L45,71 L30,85 Z" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(3, sw)}" stroke-linejoin="round" />`,
   },
 
   // ==================== CALLOUTS & STARS (GAMBAR 9) ====================
@@ -1290,12 +1292,21 @@ export function buildShapeSvgMarkup(
   const effectiveFill = def.isLine ? 'none' : grad ? grad.fillRef : fill;
   const sketch = buildSketchedFilterDef(opts.lineSketched);
 
-  // Cursor / hand pointer icons always preserve aspect ratio cleanly so icons never look squished
-  if (def.isCursor && !isIcon) {
-    const inner = def.renderSvg(effectiveFill, resolvedStroke === 'none' ? '#0F172A' : resolvedStroke, Math.max(2, sw || 3), false, dashArray);
+  // Cursor / hand pointer icons always preserve aspect ratio cleanly AND embed
+  // smooth looping pulse/ripple/spark CSS keyframes ONLY on fingertip/cursor-tip accents
+  // while keeping the hand or cursor body completely static.
+  if (def.isCursor) {
+    const inner = def.renderSvg(
+      effectiveFill,
+      resolvedStroke === 'none' ? '#0F172A' : resolvedStroke,
+      Math.max(2, sw || 3),
+      false,
+      dashArray
+    );
     const defsParts = [grad?.defs, sketch.defs].filter(Boolean).join('');
     const defsBlock = defsParts ? `<defs>${defsParts}</defs>` : '';
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet">${defsBlock}<g ${sketch.filterAttr}>${inner}</g></svg>`;
+    const cursorStyle = `<style>@keyframes akClickRipple{0%{transform:scale(0.58);opacity:0}26%{opacity:0.92}100%{transform:scale(1.42);opacity:0}}@keyframes akClickSpark{0%,100%{transform:scale(0.68);opacity:0.16}45%{transform:scale(1.24);opacity:1}80%{transform:scale(1.06);opacity:0.4}}.ak-ripple-1{animation:akClickRipple 1.8s ease-out infinite}.ak-ripple-2{animation:akClickRipple 1.8s ease-out 0.55s infinite}.ak-spark{animation:akClickSpark 1.45s ease-in-out infinite}</style>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" overflow="visible" preserveAspectRatio="xMidYMid meet">${cursorStyle}${defsBlock}<g ${sketch.filterAttr}>${inner}</g></svg>`;
   }
 
   const hasBoxDims =

@@ -265,6 +265,7 @@ interface RightInspectorProps {
   };
   onDeleteQuiz?: () => void;
   motionPrefs?: MotionPreferencesState;
+  onOpenSubtitleEditor?: () => void;
 }
 
 const ELEMENT_TYPE_LABELS: Record<CanvasElement['type'], string> = {
@@ -388,6 +389,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
   audioFocusScope,
   onDeleteQuiz,
   motionPrefs,
+  onOpenSubtitleEditor,
 }) => {
   const effectiveMotionPrefs = motionPrefs ?? createEmptyMotionPreferences();
   const [activeTab, setActiveTab] = useState<InspectorTab>('properties');
@@ -430,8 +432,6 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
     content: true,
     layout: true,
     style: true,
-    animation: false,
-    sfx: false,
     slideBg: true,
     shortcuts: false,
   });
@@ -445,9 +445,6 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
   const [newEvent, setNewEvent] = useState<TriggerEvent>('click');
   const [newSourceId, setNewSourceId] = useState<string>('');
   const [newTargetId, setNewTargetId] = useState<string>('');
-  const [sfxBrowserOpen, setSfxBrowserOpen] = useState(false);
-  const [sfxSearch, setSfxSearch] = useState('');
-  const [sfxCategory, setSfxCategory] = useState<'Semua' | SoundEffectCategory>('Semua');
 
   const toggleSection = (key: keyof typeof openSections) => {
     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -477,13 +474,11 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
     }
   }, [audioFocusScope, slide.layers]);
 
-  // Switch to Properties tab when user selects an object from the canvas
-  // (keep Audio tab open if user is actively stacking multiple audio objects inside the Audio tab)
+  // Switch to Properties tab when user selects a visual object from the canvas,
+  // or keep/focus Audio tab when selecting an audio track object!
   useEffect(() => {
     if (selectedElement?.id) {
-      setActiveTab((prev) =>
-        prev === 'audio' && selectedElement.type === 'audio' ? 'audio' : 'properties'
-      );
+      setActiveTab(selectedElement.type === 'audio' ? 'audio' : 'properties');
     }
   }, [selectedElement?.id, selectedElement?.type]);
 
@@ -556,17 +551,6 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
     selectedElement.type !== 'video' &&
     selectedElement.type !== 'audio';
 
-  const activeSfxMeta = selectedElement?.soundEffect?.sfxId
-    ? getSoundEffectMeta(selectedElement.soundEffect.sfxId)
-    : undefined;
-
-  const activeEntranceLabel = selectedElement
-    ? ENTRANCE_ANIMATIONS.find((a) => a.id === selectedElement.animation.entrance)?.label ?? 'Tanpa'
-    : '';
-  const activeExitLabel =
-    selectedElement?.animation.exit && selectedElement.animation.exit !== 'none'
-      ? EXIT_ANIMATIONS.find((x) => x.id === selectedElement.animation.exit)?.shortLabel ?? 'Keluar'
-      : '';
   const activeLayerAudioObjects = slide.layers
     .find((l) => l.id === activeLayerId)
     ?.elements.filter((e) => e.type === 'audio') ?? [];
@@ -3356,94 +3340,6 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     </button>
                   }
                 >
-                  {/* 2x2 Inline-Prefixed Position & Size Grid */}
-                  <div className="grid grid-cols-2 gap-1.5 font-mono">
-                    <label className="flex items-center rounded-md border border-slate-200 bg-slate-50/60 focus-within:border-[#0078B8] focus-within:bg-white px-2 py-1">
-                      <span className="text-[10px] font-sans font-semibold text-slate-400 w-4 shrink-0">
-                        X
-                      </span>
-                      <input
-                        type="number"
-                        aria-label="Posisi X"
-                        value={Math.round(selectedElement.x)}
-                        onChange={(e) =>
-                          onUpdateElement(selectedElement.id, { x: Number(e.target.value) })
-                        }
-                        className="w-full bg-transparent text-xs text-slate-900 tabular-nums focus:outline-none"
-                      />
-                    </label>
-                    <label className="flex items-center rounded-md border border-slate-200 bg-slate-50/60 focus-within:border-[#0078B8] focus-within:bg-white px-2 py-1">
-                      <span className="text-[10px] font-sans font-semibold text-slate-400 w-4 shrink-0">
-                        Y
-                      </span>
-                      <input
-                        type="number"
-                        aria-label="Posisi Y"
-                        value={Math.round(selectedElement.y)}
-                        onChange={(e) =>
-                          onUpdateElement(selectedElement.id, { y: Number(e.target.value) })
-                        }
-                        className="w-full bg-transparent text-xs text-slate-900 tabular-nums focus:outline-none"
-                      />
-                    </label>
-                    <label className="flex items-center rounded-md border border-slate-200 bg-slate-50/60 focus-within:border-[#0078B8] focus-within:bg-white px-2 py-1">
-                      <span className="text-[10px] font-sans font-semibold text-slate-400 w-4 shrink-0">
-                        W
-                      </span>
-                      <input
-                        type="number"
-                        aria-label="Lebar (W)"
-                        value={Math.round(selectedElement.width)}
-                        onChange={(e) => {
-                          const nextW = Math.max(24, Number(e.target.value) || 24);
-                          if (selectedElement.lockAspectRatio) {
-                            onUpdateElement(
-                              selectedElement.id,
-                              computeAspectLockedSize(
-                                selectedElement.width,
-                                selectedElement.height,
-                                nextW,
-                                'width',
-                                24
-                              )
-                            );
-                          } else {
-                            onUpdateElement(selectedElement.id, { width: nextW });
-                          }
-                        }}
-                        className="w-full bg-transparent text-xs text-slate-900 tabular-nums focus:outline-none"
-                      />
-                    </label>
-                    <label className="flex items-center rounded-md border border-slate-200 bg-slate-50/60 focus-within:border-[#0078B8] focus-within:bg-white px-2 py-1">
-                      <span className="text-[10px] font-sans font-semibold text-slate-400 w-4 shrink-0">
-                        H
-                      </span>
-                      <input
-                        type="number"
-                        aria-label="Tinggi (H)"
-                        value={Math.round(selectedElement.height)}
-                        onChange={(e) => {
-                          const nextH = Math.max(24, Number(e.target.value) || 24);
-                          if (selectedElement.lockAspectRatio) {
-                            onUpdateElement(
-                              selectedElement.id,
-                              computeAspectLockedSize(
-                                selectedElement.width,
-                                selectedElement.height,
-                                nextH,
-                                'height',
-                                24
-                              )
-                            );
-                          } else {
-                            onUpdateElement(selectedElement.id, { height: nextH });
-                          }
-                        }}
-                        className="w-full bg-transparent text-xs text-slate-900 tabular-nums focus:outline-none"
-                      />
-                    </label>
-                  </div>
-
                   {/* Rotate + Flip Row */}
                   <div className="grid grid-cols-2 gap-1.5">
                     <div className="flex items-center gap-1">
@@ -4641,628 +4537,6 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     </div>
                   </div>
                 </InspectorSection>
-
-                {/* SECTION D: ANIMASI & TIMING */}
-                <InspectorSection
-                  title="Animasi & Timing"
-                  subtitle={
-                    activeExitLabel
-                      ? `${activeEntranceLabel} → ${activeExitLabel}`
-                      : activeEntranceLabel
-                  }
-                  open={openSections.animation}
-                  onToggle={() => toggleSection('animation')}
-                >
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-[11px] font-medium text-slate-500 mb-1">
-                        Animasi Masuk
-                      </label>
-                      <select
-                        data-testid="inspector-entrance-select"
-                        value={selectedElement.animation.entrance}
-                        onChange={(e) =>
-                          onUpdateElement(selectedElement.id, {
-                            animation: {
-                              ...selectedElement.animation,
-                              entrance: e.target.value as AnimationType,
-                            },
-                          })
-                        }
-                        className="w-full px-2 py-1.5 rounded-md border border-slate-200 bg-white text-xs text-slate-800"
-                      >
-                        <option value="none">Tanpa Animasi</option>
-                        <optgroup label="★ Rekomendasi & Favorit">
-                          {getRecommendedMotionItems(
-                            ENTRANCE_ANIMATIONS,
-                            effectiveMotionPrefs,
-                            'entrance',
-                            8
-                          ).map(({ item, isFavorite }) => (
-                            <option key={`rec-ent-${item.id}`} value={item.id}>
-                              {isFavorite ? '★ ' : '✦ '}
-                              {item.label}
-                            </option>
-                          ))}
-                        </optgroup>
-                        {ENTRANCE_ANIMATION_GROUPS.map((grp) => (
-                          <optgroup key={grp} label={grp}>
-                            {ENTRANCE_ANIMATIONS.filter(
-                              (a) => a.group === grp && a.id !== 'none'
-                            ).map((anim) => (
-                              <option key={anim.id} value={anim.id}>
-                                {anim.label}
-                              </option>
-                            ))}
-                          </optgroup>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-medium text-slate-500 mb-1">
-                        Emphasis Loop
-                      </label>
-                      <select
-                        data-testid="inspector-emphasis-select"
-                        value={selectedElement.animation.emphasis ?? 'none'}
-                        onChange={(e) =>
-                          onUpdateElement(selectedElement.id, {
-                            animation: {
-                              ...selectedElement.animation,
-                              emphasis: e.target.value as EmphasisAnimationType,
-                            },
-                          })
-                        }
-                        className="w-full px-2 py-1.5 rounded-md border border-slate-200 bg-white text-xs text-slate-800"
-                      >
-                        <option value="none">Tanpa Emphasis</option>
-                        <optgroup label="★ Rekomendasi & Favorit">
-                          {getRecommendedMotionItems(
-                            EMPHASIS_ANIMATIONS,
-                            effectiveMotionPrefs,
-                            'emphasis',
-                            6
-                          ).map(({ item, isFavorite }) => (
-                            <option key={`rec-emp-${item.id}`} value={item.id}>
-                              {isFavorite ? '★ ' : '✦ '}
-                              {item.label}
-                            </option>
-                          ))}
-                        </optgroup>
-                        {EMPHASIS_ANIMATION_GROUPS.map((grp) => (
-                          <optgroup key={grp} label={grp}>
-                            {EMPHASIS_ANIMATIONS.filter(
-                              (e) => e.group === grp && e.id !== 'none'
-                            ).map((emp) => (
-                              <option key={emp.id} value={emp.id}>
-                                {emp.label}
-                              </option>
-                            ))}
-                          </optgroup>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-[11px] font-medium text-slate-500 mb-1">
-                        Animasi Keluar (Out)
-                      </label>
-                      <select
-                        value={selectedElement.animation.exit ?? 'none'}
-                        onChange={(e) => {
-                          const nextExit = e.target.value as ExitAnimationType;
-                          onUpdateElement(selectedElement.id, {
-                            animation: {
-                              ...selectedElement.animation,
-                              exit: nextExit,
-                              exitDurationMs: selectedElement.animation.exitDurationMs ?? 420,
-                            },
-                          });
-                          if (nextExit !== 'none' && onReplayExitAnimation) {
-                            onReplayExitAnimation(selectedElement.id);
-                          }
-                        }}
-                        className="w-full px-2 py-1.5 rounded-md border border-slate-200 bg-white text-xs text-slate-800"
-                      >
-                        {EXIT_ANIMATION_GROUPS.map((grp) => (
-                          <optgroup key={grp} label={grp}>
-                            {EXIT_ANIMATIONS.filter((x) => x.group === grp).map((anim) => (
-                              <option key={anim.id} value={anim.id}>
-                                {anim.label}
-                              </option>
-                            ))}
-                          </optgroup>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-medium text-slate-500 mb-1">
-                        Durasi Keluar (ms)
-                      </label>
-                      <div className="flex items-center gap-1">
-                        <input
-                          type="number"
-                          step="50"
-                          min={150}
-                          max={2500}
-                          disabled={(selectedElement.animation.exit ?? 'none') === 'none'}
-                          value={selectedElement.animation.exitDurationMs ?? 420}
-                          onChange={(e) =>
-                            onUpdateElement(selectedElement.id, {
-                              animation: {
-                                ...selectedElement.animation,
-                                exitDurationMs: Math.max(150, Number(e.target.value) || 420),
-                              },
-                            })
-                          }
-                          className="w-full px-2 py-1.5 rounded-md border border-slate-200 bg-slate-50/60 text-xs font-mono tabular-nums disabled:opacity-45"
-                        />
-                        {onReplayExitAnimation && (
-                          <button
-                            type="button"
-                            disabled={(selectedElement.animation.exit ?? 'none') === 'none'}
-                            onClick={() => onReplayExitAnimation(selectedElement.id)}
-                            title="Tes animasi keluar langsung di kanvas"
-                            aria-label="Tes animasi keluar"
-                            className="p-1.5 rounded-md border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 disabled:opacity-35 shrink-0 transition-colors"
-                          >
-                            <LogOut className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-1.5 font-mono">
-                    <div>
-                      <label className="block font-sans text-[11px] font-medium text-slate-500 mb-1">
-                        Muncul (d)
-                      </label>
-                      <input
-                        type="number"
-                        step="0.1"
-                        min={0}
-                        max={120}
-                        value={Number(
-                          Math.max(
-                            selectedElement.startTime || 0,
-                            (selectedElement.animation.delayMs || 0) / 1000
-                          ).toFixed(2)
-                        )}
-                        onChange={(e) => {
-                          const sec = Math.max(0, Math.min(120, Number(e.target.value) || 0));
-                          onUpdateElement(selectedElement.id, {
-                            startTime: Number(sec.toFixed(2)),
-                            animation: {
-                              ...selectedElement.animation,
-                              delayMs: Math.round(sec * 1000),
-                            },
-                          });
-                        }}
-                        className="w-full px-2 py-1.5 rounded-md border border-slate-200 bg-slate-50/60 text-xs tabular-nums"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-sans text-[11px] font-medium text-slate-500 mb-1">
-                        Tampil (d)
-                      </label>
-                      <input
-                        type="number"
-                        step="0.2"
-                        min={0.5}
-                        max={120}
-                        value={Number((selectedElement.duration || 5).toFixed(2))}
-                        onChange={(e) => {
-                          const dur = Math.max(0.5, Math.min(120, Number(e.target.value) || 0.5));
-                          onUpdateElement(selectedElement.id, {
-                            duration: Number(dur.toFixed(2)),
-                          });
-                        }}
-                        className="w-full px-2 py-1.5 rounded-md border border-slate-200 bg-slate-50/60 text-xs tabular-nums"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-sans text-[11px] font-medium text-slate-500 mb-1">
-                        Masuk (ms)
-                      </label>
-                      <input
-                        type="number"
-                        step="50"
-                        min={150}
-                        max={2500}
-                        value={selectedElement.animation.durationMs}
-                        onChange={(e) =>
-                          onUpdateElement(selectedElement.id, {
-                            animation: {
-                              ...selectedElement.animation,
-                              durationMs: Math.max(150, Number(e.target.value)),
-                            },
-                          })
-                        }
-                        className="w-full px-2 py-1.5 rounded-md border border-slate-200 bg-slate-50/60 text-xs tabular-nums"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Motion Path (Jalur Gerak) */}
-                  <div className="pt-2.5 mt-2 border-t border-slate-100 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700">
-                        <Route className="w-3.5 h-3.5 text-sky-600" />
-                        Jalur Gerak (Motion Path)
-                      </span>
-                      {hasActiveMotionPath(selectedElement.motionPath) && onTestMotionPath && (
-                        <button
-                          type="button"
-                          data-testid="inspector-test-motion-path"
-                          onClick={() => onTestMotionPath(selectedElement.id)}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-700 text-[10px] font-semibold transition-colors"
-                        >
-                          <Play className="w-2.5 h-2.5" />
-                          Tes Jalur
-                        </button>
-                      )}
-                    </div>
-                    <select
-                      data-testid="inspector-motion-path-select"
-                      aria-label="Pilih Jalur Gerak (Motion Path)"
-                      value={selectedElement.motionPath?.type ?? 'none'}
-                      onChange={(e) => {
-                        const nextType = e.target.value as MotionPathType;
-                        const nextPath = createMotionPathFromPreset(nextType);
-                        onUpdateElement(selectedElement.id, { motionPath: nextPath });
-                        if (nextPath && onTestMotionPath) {
-                          onTestMotionPath(selectedElement.id);
-                        }
-                      }}
-                      className="w-full px-2 py-1.5 rounded-md border border-slate-200 bg-white text-xs text-slate-800"
-                    >
-                      {MOTION_PATH_PRESETS.map((preset) => (
-                        <option key={preset.id} value={preset.id}>
-                          {preset.label} — {preset.description}
-                        </option>
-                      ))}
-                    </select>
-
-                    {hasActiveMotionPath(selectedElement.motionPath) && selectedElement.motionPath && (
-                      <div className="space-y-2 rounded-md border border-sky-100 bg-sky-50/40 p-2">
-                        <div className="grid grid-cols-3 gap-1.5 font-mono">
-                          <div>
-                            <label className="block font-sans text-[10px] font-medium text-slate-500 mb-0.5">
-                              Jarak X (px)
-                            </label>
-                            <input
-                              type="number"
-                              step="10"
-                              value={Math.round(selectedElement.motionPath.dx)}
-                              onChange={(e) =>
-                                onUpdateElement(selectedElement.id, {
-                                  motionPath: {
-                                    ...selectedElement.motionPath!,
-                                    dx: Number(e.target.value) || 0,
-                                  },
-                                })
-                              }
-                              className="w-full px-1.5 py-1 rounded border border-slate-200 bg-white text-[11px] tabular-nums"
-                            />
-                          </div>
-                          <div>
-                            <label className="block font-sans text-[10px] font-medium text-slate-500 mb-0.5">
-                              Jarak Y (px)
-                            </label>
-                            <input
-                              type="number"
-                              step="10"
-                              value={Math.round(selectedElement.motionPath.dy)}
-                              onChange={(e) =>
-                                onUpdateElement(selectedElement.id, {
-                                  motionPath: {
-                                    ...selectedElement.motionPath!,
-                                    dy: Number(e.target.value) || 0,
-                                  },
-                                })
-                              }
-                              className="w-full px-1.5 py-1 rounded border border-slate-200 bg-white text-[11px] tabular-nums"
-                            />
-                          </div>
-                          <div>
-                            <label className="block font-sans text-[10px] font-medium text-slate-500 mb-0.5">
-                              Durasi (ms)
-                            </label>
-                            <input
-                              type="number"
-                              step="100"
-                              min={300}
-                              max={12000}
-                              value={selectedElement.motionPath.durationMs}
-                              onChange={(e) =>
-                                onUpdateElement(selectedElement.id, {
-                                  motionPath: {
-                                    ...selectedElement.motionPath!,
-                                    durationMs: Math.max(300, Number(e.target.value) || 1600),
-                                  },
-                                })
-                              }
-                              className="w-full px-1.5 py-1 rounded border border-slate-200 bg-white text-[11px] tabular-nums"
-                            />
-                          </div>
-                        </div>
-                        <div className="flex items-center justify-between gap-2 text-[10.5px] text-slate-700">
-                          <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={Boolean(selectedElement.motionPath.repeat)}
-                              onChange={(e) =>
-                                onUpdateElement(selectedElement.id, {
-                                  motionPath: {
-                                    ...selectedElement.motionPath!,
-                                    repeat: e.target.checked,
-                                  },
-                                })
-                              }
-                              className="rounded border-slate-300 text-sky-600"
-                            />
-                            Ulangi (Loop)
-                          </label>
-                          <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={Boolean(selectedElement.motionPath.autoReverse)}
-                              onChange={(e) =>
-                                onUpdateElement(selectedElement.id, {
-                                  motionPath: {
-                                    ...selectedElement.motionPath!,
-                                    autoReverse: e.target.checked,
-                                  },
-                                })
-                              }
-                              className="rounded border-slate-300 text-sky-600"
-                            />
-                            Bolak-Balik
-                          </label>
-                        </div>
-                        <p className="text-[10px] text-sky-700 leading-snug">
-                          Tarik titik <strong>merah</strong> di kanvas untuk mengubah arah &amp; titik akhir jalur gerak secara langsung.
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                </InspectorSection>
-
-                {/* SECTION E: EFEK SUARA OBJEK (11 SFX) */}
-                <InspectorSection
-                  title={`Efek Suara (${SOUND_EFFECT_CATALOG.length} SFX)`}
-                  subtitle={activeSfxMeta?.name}
-                  open={openSections.sfx}
-                  onToggle={() => toggleSection('sfx')}
-                  rightSlot={
-                    selectedElement.soundEffect?.sfxId ? (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onUpdateElement(selectedElement.id, { soundEffect: undefined })
-                        }
-                        className="text-[11px] font-medium text-red-600 hover:underline"
-                      >
-                        Hapus
-                      </button>
-                    ) : null
-                  }
-                >
-                  {selectedElement.soundEffect?.sfxId ? (
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-md border border-slate-200 bg-slate-50/70">
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold text-slate-900 truncate">
-                            {activeSfxMeta?.name ?? selectedElement.soundEffect.sfxId}
-                          </div>
-                          <div className="text-[11px] text-slate-500 truncate">
-                            {activeSfxMeta?.category ?? 'SFX'}
-                            {activeSfxMeta?.durationRangeLabel
-                              ? ` · ${activeSfxMeta.durationRangeLabel}`
-                              : ''}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            playSoundEffect(
-                              selectedElement.soundEffect?.sfxId,
-                              selectedElement.soundEffect?.volume ?? 0.75
-                            )
-                          }
-                          title="Putar Pratinjau Efek Suara"
-                          className="px-2.5 py-1 rounded-md bg-[#0078B8] hover:bg-[#0369A1] text-white text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 transition-colors"
-                        >
-                          <Play className="w-3 h-3 fill-current" />
-                          <span>Putar</span>
-                        </button>
-                      </div>
-
-                      <div className="grid grid-cols-3 gap-0.5 p-0.5 rounded-lg bg-slate-100">
-                        {(
-                          [
-                            ['on-appear', 'Saat Muncul'],
-                            ['on-click', 'Saat Diklik'],
-                            ['both', 'Keduanya'],
-                          ] as [SoundEffectTrigger, string][]
-                        ).map(([trg, lbl]) => (
-                          <button
-                            key={trg}
-                            type="button"
-                            onClick={() =>
-                              onUpdateElement(selectedElement.id, {
-                                soundEffect: {
-                                  ...selectedElement.soundEffect!,
-                                  trigger: trg,
-                                },
-                              })
-                            }
-                            className={`py-1 rounded-md text-[10px] font-semibold transition-all ${
-                              selectedElement.soundEffect?.trigger === trg
-                                ? 'bg-white text-slate-900 shadow-2xs'
-                                : 'text-slate-600 hover:text-slate-900'
-                            }`}
-                          >
-                            {lbl}
-                          </button>
-                        ))}
-                      </div>
-
-                      <div>
-                        <div className="flex items-center justify-between text-[11px] mb-1">
-                          <span className="text-slate-500 font-medium">Volume</span>
-                          <span className="font-mono text-slate-700 tabular-nums">
-                            {Math.round((selectedElement.soundEffect.volume ?? 0.75) * 100)}%
-                          </span>
-                        </div>
-                        <input
-                          type="range"
-                          min={10}
-                          max={100}
-                          step={5}
-                          value={Math.round((selectedElement.soundEffect.volume ?? 0.75) * 100)}
-                          onChange={(e) =>
-                            onUpdateElement(selectedElement.id, {
-                              soundEffect: {
-                                ...selectedElement.soundEffect!,
-                                volume: Number(e.target.value) / 100,
-                              },
-                            })
-                          }
-                          className="w-full accent-[#0078B8] h-1.5 cursor-pointer"
-                        />
-                      </div>
-                    </div>
-                  ) : (
-                    <p className="text-xs text-slate-500">
-                      Tambahkan efek bunyi Whoosh, Bubble Pop, Mechanical Click, Riser, Chime, dan lainnya untuk objek ini.
-                    </p>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => setSfxBrowserOpen((v) => !v)}
-                    className="w-full py-1.5 px-3 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <Music className="w-3.5 h-3.5 text-[#0078B8]" />
-                    <span>
-                      {sfxBrowserOpen
-                        ? `Tutup Daftar ${SOUND_EFFECT_CATALOG.length} SFX`
-                        : selectedElement.soundEffect?.sfxId
-                        ? 'Ganti Efek Suara'
-                        : `Pilih dari ${SOUND_EFFECT_CATALOG.length} Sound Effect`}
-                    </span>
-                  </button>
-
-                  {sfxBrowserOpen && (
-                    <div className="space-y-2 pt-2 border-t border-slate-100">
-                      <div className="relative">
-                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="text"
-                          value={sfxSearch}
-                          onChange={(e) => setSfxSearch(e.target.value)}
-                          placeholder="Cari SFX (whoosh, pop, click, chime...)"
-                          className="w-full pl-8 pr-2.5 py-1.5 rounded-md border border-slate-200 bg-white text-xs"
-                        />
-                      </div>
-                      <select
-                        value={sfxCategory}
-                        onChange={(e) =>
-                          setSfxCategory(e.target.value as 'Semua' | SoundEffectCategory)
-                        }
-                        className="w-full px-2.5 py-1.5 rounded-md border border-slate-200 bg-white text-xs text-slate-800"
-                      >
-                        <option value="Semua">
-                          Semua Kategori ({SOUND_EFFECT_CATALOG.length} SFX)
-                        </option>
-                        {SOUND_EFFECT_CATEGORIES.map((cat) => {
-                          const cnt = SOUND_EFFECT_CATALOG.filter((s) => s.category === cat).length;
-                          return (
-                            <option key={cat} value={cat}>
-                              {cat} ({cnt})
-                            </option>
-                          );
-                        })}
-                      </select>
-                      <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-md">
-                        {SOUND_EFFECT_CATALOG.filter((item) => {
-                          if (sfxCategory !== 'Semua' && item.category !== sfxCategory)
-                            return false;
-                          if (sfxSearch.trim()) {
-                            const q = sfxSearch.trim().toLowerCase();
-                            return (
-                              item.name.toLowerCase().includes(q) ||
-                              item.category.toLowerCase().includes(q) ||
-                              item.description.toLowerCase().includes(q) ||
-                              item.id.toLowerCase().includes(q)
-                            );
-                          }
-                          return true;
-                        }).map((item) => {
-                          const isChosen = activeSfxMeta?.id === item.id;
-                          return (
-                            <div
-                              key={item.id}
-                              className={`flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs transition-colors ${
-                                isChosen
-                                  ? 'bg-sky-50 text-[#0078B8] font-semibold'
-                                  : 'bg-white hover:bg-slate-50 text-slate-800'
-                              }`}
-                            >
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const vol = selectedElement.soundEffect?.volume ?? 0.75;
-                                  const trg =
-                                    selectedElement.soundEffect?.trigger ??
-                                    (selectedElement.type === 'button' ||
-                                    selectedElement.type === 'hotspot' ||
-                                    selectedElement.type === 'marker'
-                                      ? 'on-click'
-                                      : 'on-appear');
-                                  playSoundEffect(item.id, vol);
-                                  onUpdateElement(selectedElement.id, {
-                                    soundEffect: { sfxId: item.id, trigger: trg, volume: vol },
-                                  });
-                                }}
-                                className="flex-1 text-left min-w-0"
-                              >
-                                <div className="truncate flex items-center gap-1.5">
-                                  <span className="text-[10px] font-mono text-slate-400">
-                                    {String(item.order).padStart(2, '0')}
-                                  </span>
-                                  <span className="truncate">{item.name}</span>
-                                </div>
-                                <div className="text-[10px] text-slate-400 font-normal truncate">
-                                  {item.category} · {item.durationRangeLabel}
-                                </div>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  playSoundEffect(
-                                    item.id,
-                                    selectedElement.soundEffect?.volume ?? 0.75
-                                  );
-                                }}
-                                title={`Dengar ${item.name}`}
-                                aria-label={`Dengar ${item.name}`}
-                                className="p-1 rounded-md text-slate-400 hover:bg-[#0078B8] hover:text-white shrink-0 transition-colors"
-                              >
-                                <Play className="w-3 h-3 fill-current" />
-                              </button>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </InspectorSection>
               </div>
             ) : (
               /* SLIDE PROPERTIES VIEW (When no element is selected) */
@@ -6071,12 +5345,16 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                   }
                   onSelectAudioObject={(elId) => {
                     onSelectElement?.(elId);
-                    setActiveTab('properties');
                   }}
                   onUpdateAudioObject={onUpdateElement}
                   onDeleteAudioObject={onDeleteElement}
                   focusNonce={audioFocusNonce}
                   addNewAiVoiceNonce={audioAddObjectNonce}
+                  onOpenSubtitleEditor={
+                    isTargetCourse || isTargetScene || isTargetSlideMusic
+                      ? undefined
+                      : onOpenSubtitleEditor
+                  }
                 />
               )}
             </div>
@@ -6625,6 +5903,12 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                             ? 'bg-slate-800 border-slate-700'
                             : tpl.id === 'modal-card'
                             ? 'bg-slate-300/70 border-slate-200'
+                            : tpl.id === 'glass-card'
+                            ? 'bg-gradient-to-br from-sky-200 via-indigo-100 to-cyan-100 border-sky-200'
+                            : tpl.id === 'lightbox-media'
+                            ? 'bg-slate-900 border-slate-700'
+                            : tpl.id === 'carousel-card'
+                            ? 'bg-gradient-to-b from-sky-50 to-slate-100 border-sky-200'
                             : 'bg-slate-50 border-slate-200/90 group-hover:border-sky-200'
                         }`}
                       >
@@ -6691,9 +5975,77 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                             </div>
                           </>
                         )}
+                        {tpl.id === 'carousel-card' && (
+                          <div className="absolute inset-0 flex flex-col items-center justify-center px-1.5 py-1">
+                            <div className="flex items-center justify-center gap-1 w-full">
+                              <span className="w-2.5 h-2.5 rounded-full bg-white border border-sky-400 text-[#0078B8] text-[7px] font-bold flex items-center justify-center leading-none">
+                                ‹
+                              </span>
+                              <div className="flex items-center gap-0.5 flex-1 justify-center">
+                                <div className="w-4 h-6 rounded-[2px] bg-white/75 border border-slate-200 p-0.5 space-y-0.5">
+                                  <div className="h-0.5 w-full bg-slate-300 rounded-full" />
+                                  <div className="h-0.5 w-2/3 bg-slate-200 rounded-full" />
+                                </div>
+                                <div className="w-5 h-7 rounded-[2px] bg-white border border-[#0078B8] shadow-2xs p-0.5 space-y-0.5">
+                                  <div className="h-1 w-3/4 bg-[#0078B8]/80 rounded-full" />
+                                  <div className="h-0.5 w-full bg-slate-200 rounded-full" />
+                                  <div className="h-0.5 w-4/5 bg-slate-200 rounded-full" />
+                                </div>
+                                <div className="w-4 h-6 rounded-[2px] bg-white/75 border border-slate-200 p-0.5 space-y-0.5">
+                                  <div className="h-0.5 w-full bg-slate-300 rounded-full" />
+                                  <div className="h-0.5 w-2/3 bg-slate-200 rounded-full" />
+                                </div>
+                              </div>
+                              <span className="w-2.5 h-2.5 rounded-full bg-white border border-sky-400 text-[#0078B8] text-[7px] font-bold flex items-center justify-center leading-none">
+                                ›
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-0.5 mt-1">
+                              <span className="w-1.5 h-1 rounded-full bg-[#0078B8]" />
+                              <span className="w-1 h-1 rounded-full bg-sky-300" />
+                              <span className="w-1 h-1 rounded-full bg-sky-300" />
+                              <span className="w-1 h-1 rounded-full bg-sky-300" />
+                            </div>
+                          </div>
+                        )}
+                        {tpl.id === 'glass-card' && (
+                          <>
+                            <div className="absolute -left-1 -top-1 w-7 h-7 rounded-full bg-sky-400/50 blur-[2px]" />
+                            <div className="absolute -right-1 -bottom-1 w-7 h-7 rounded-full bg-indigo-400/45 blur-[2px]" />
+                            <div className="absolute inset-x-2.5 inset-y-1.5 rounded-[4px] bg-white/60 backdrop-blur-xs border border-white/90 shadow-xs p-1 flex flex-col justify-between">
+                              <div className="space-y-0.5">
+                                <div className="h-1 w-2/3 rounded-full bg-slate-700/70" />
+                                <div className="h-0.5 w-full rounded-full bg-slate-600/35" />
+                              </div>
+                              <div className="self-end h-1.5 w-4 rounded-full bg-[#0078B8]/90" />
+                            </div>
+                          </>
+                        )}
+                        {tpl.id === 'lightbox-media' && (
+                          <>
+                            <div className="absolute top-1 right-1 flex items-center gap-0.5">
+                              <span className="px-1 py-px rounded-full bg-white/15 border border-white/25 text-[6px] text-white leading-none">
+                                +
+                              </span>
+                              <span className="px-1 py-px rounded-full bg-white/15 border border-white/25 text-[6px] text-white leading-none">
+                                ×
+                              </span>
+                            </div>
+                            <div className="absolute inset-x-3 top-2.5 bottom-2 rounded-[3px] bg-gradient-to-tr from-sky-500/80 via-cyan-400/70 to-indigo-400/75 border border-white/60 shadow-sm flex items-end p-1">
+                              <div className="w-full h-1 rounded-full bg-white/75" />
+                            </div>
+                          </>
+                        )}
                       </div>
-                      <div className="text-[10.5px] font-semibold text-slate-800 group-hover:text-[#0078B8] leading-tight">
-                        {tpl.label}
+                      <div className="flex items-start justify-between gap-1">
+                        <div className="text-[10.5px] font-semibold text-slate-800 group-hover:text-[#0078B8] leading-tight">
+                          {tpl.label}
+                        </div>
+                        {tpl.isNew && (
+                          <span className="shrink-0 px-1 py-px rounded bg-sky-100 text-[#0078B8] border border-sky-200 text-[8px] font-bold uppercase tracking-wide leading-tight">
+                            BARU
+                          </span>
+                        )}
                       </div>
                       <div className="text-[9.5px] text-slate-500 leading-tight mt-0.5">
                         {tpl.description}
@@ -6888,6 +6240,244 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                       Perilaku, transisi &amp; audio saat layer dibuka
                     </div>
                   </div>
+
+                  {/* Dedicated Editor: Kartu Bertahap (Mini Carousel) */}
+                  {activeLayerObj.carouselConfig && (() => {
+                    const cfg = activeLayerObj.carouselConfig;
+                    const updateCarousel = (patch: Partial<typeof cfg>) => {
+                      onUpdateLayer(activeLayerObj.id, {
+                        carouselConfig: { ...cfg, ...patch },
+                      });
+                    };
+                    const updateStep = (
+                      stepId: string,
+                      patch: Partial<(typeof cfg.steps)[number]>
+                    ) => {
+                      updateCarousel({
+                        steps: cfg.steps.map((s) => (s.id === stepId ? { ...s, ...patch } : s)),
+                      });
+                    };
+                    return (
+                      <div
+                        data-testid="inspector-carousel-editor"
+                        className="space-y-2 rounded-md border border-sky-200 bg-white p-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-[#0078B8]">
+                            Konten Kartu Bertahap ({cfg.steps.length})
+                          </span>
+                          {cfg.steps.length < 6 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const nextNum = cfg.steps.length + 1;
+                                updateCarousel({
+                                  steps: [
+                                    ...cfg.steps,
+                                    {
+                                      id: `cstep-${Date.now().toString(36)}`,
+                                      heading: `${nextNum}. Poin Penjelasan ${nextNum}`,
+                                      body: 'Tuliskan penjelasan singkat dan jelas untuk langkah ini.',
+                                      tip: 'Tambahkan tips praktis agar mudah diingat.',
+                                    },
+                                  ],
+                                });
+                              }}
+                              className="px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-[10px] font-semibold text-[#0078B8] hover:bg-sky-100"
+                            >
+                              + Langkah
+                            </button>
+                          )}
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-medium text-slate-500 mb-0.5">
+                            Judul Header Carousel
+                          </label>
+                          <input
+                            type="text"
+                            value={cfg.title}
+                            onChange={(e) => updateCarousel({ title: e.target.value })}
+                            className="w-full px-2 py-1 rounded border border-slate-200 text-[11px] font-semibold text-slate-800 focus:outline-none focus:border-[#0078B8]"
+                          />
+                        </div>
+                        <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
+                          {cfg.steps.map((step, idx) => (
+                            <div
+                              key={step.id}
+                              className="rounded border border-slate-200 bg-slate-50/70 p-2 space-y-1.5"
+                            >
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="text-[10px] font-bold text-[#0078B8]">
+                                  Langkah {idx + 1}
+                                </span>
+                                {cfg.steps.length > 2 && (
+                                  <button
+                                    type="button"
+                                    aria-label={`Hapus langkah ${idx + 1}`}
+                                    onClick={() =>
+                                      updateCarousel({
+                                        steps: cfg.steps.filter((s) => s.id !== step.id),
+                                      })
+                                    }
+                                    className="p-0.5 rounded text-slate-400 hover:text-red-600 hover:bg-red-50"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                )}
+                              </div>
+                              <input
+                                type="text"
+                                value={step.heading}
+                                onChange={(e) => updateStep(step.id, { heading: e.target.value })}
+                                placeholder="Judul langkah..."
+                                className="w-full px-1.5 py-1 rounded border border-slate-200 bg-white text-[11px] font-semibold text-slate-800 focus:outline-none focus:border-[#0078B8]"
+                              />
+                              <textarea
+                                rows={2}
+                                value={step.body}
+                                onChange={(e) => updateStep(step.id, { body: e.target.value })}
+                                placeholder="Penjelasan..."
+                                className="w-full px-1.5 py-1 rounded border border-slate-200 bg-white text-[10.5px] text-slate-700 leading-snug focus:outline-none focus:border-[#0078B8] resize-none"
+                              />
+                              <input
+                                type="text"
+                                value={step.tip || ''}
+                                onChange={(e) => updateStep(step.id, { tip: e.target.value })}
+                                placeholder="Tips opsional..."
+                                className="w-full px-1.5 py-1 rounded border border-slate-200 bg-white text-[10px] text-slate-600 focus:outline-none focus:border-[#0078B8]"
+                              />
+                              <div className="flex items-center gap-1.5">
+                                <label className="px-2 py-0.5 rounded border border-slate-200 bg-white text-[10px] font-medium text-slate-700 hover:border-[#0078B8] cursor-pointer">
+                                  {step.imageSrc ? 'Ganti Gambar' : '+ Gambar'}
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="hidden"
+                                    onChange={(e) => {
+                                      const file = e.target.files?.[0];
+                                      if (!file) return;
+                                      const reader = new FileReader();
+                                      reader.onload = () => {
+                                        if (typeof reader.result === 'string') {
+                                          updateStep(step.id, { imageSrc: reader.result });
+                                        }
+                                      };
+                                      reader.readAsDataURL(file);
+                                      e.target.value = '';
+                                    }}
+                                  />
+                                </label>
+                                {step.imageSrc && (
+                                  <button
+                                    type="button"
+                                    onClick={() => updateStep(step.id, { imageSrc: undefined })}
+                                    className="text-[10px] text-red-600 hover:underline"
+                                  >
+                                    Pakai Ilustrasi
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Dedicated Editor: Lightbox Media (Zoom Penuh) */}
+                  {activeLayerObj.lightboxConfig && (() => {
+                    const lb = activeLayerObj.lightboxConfig;
+                    const updateLb = (patch: Partial<typeof lb>) => {
+                      onUpdateLayer(activeLayerObj.id, {
+                        lightboxConfig: { ...lb, ...patch },
+                      });
+                    };
+                    return (
+                      <div
+                        data-testid="inspector-lightbox-editor"
+                        className="space-y-2 rounded-md border border-sky-200 bg-white p-2.5"
+                      >
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-[#0078B8]">
+                          Konten Lightbox Media
+                        </div>
+                        <div className="grid grid-cols-2 gap-1">
+                          {(['image', 'video'] as const).map((kind) => (
+                            <button
+                              key={kind}
+                              type="button"
+                              onClick={() => updateLb({ mediaType: kind })}
+                              className={`py-1 rounded text-[10.5px] font-semibold border transition-colors ${
+                                lb.mediaType === kind
+                                  ? 'bg-[#0078B8] text-white border-[#0078B8]'
+                                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-slate-300'
+                              }`}
+                            >
+                              {kind === 'image' ? 'Gambar / Infografis' : 'Video Fokus'}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <label className="flex-1 text-center px-2 py-1.5 rounded border border-sky-300 bg-sky-50 text-[10.5px] font-semibold text-[#0078B8] hover:bg-sky-100 cursor-pointer">
+                            Unggah {lb.mediaType === 'video' ? 'File Video' : 'File Gambar'}
+                            <input
+                              type="file"
+                              accept={lb.mediaType === 'video' ? 'video/*' : 'image/*'}
+                              className="hidden"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (!file) return;
+                                const reader = new FileReader();
+                                      reader.onload = () => {
+                                        if (typeof reader.result === 'string') {
+                                          updateLb({ src: reader.result });
+                                        }
+                                      };
+                                      reader.readAsDataURL(file);
+                                      e.target.value = '';
+                                    }}
+                                  />
+                                </label>
+                              </div>
+                              <div>
+                                <label className="block text-[10px] font-medium text-slate-500 mb-0.5">
+                                  URL Media (Opsional)
+                                </label>
+                                <input
+                                  type="text"
+                                  value={lb.src.startsWith('data:') ? '' : lb.src}
+                                  onChange={(e) => updateLb({ src: e.target.value })}
+                                  placeholder={
+                                    lb.src.startsWith('data:')
+                                      ? 'Menggunakan media lokal terunggah...'
+                                      : 'https://...'
+                                  }
+                            className="w-full px-2 py-1 rounded border border-slate-200 text-[10.5px] text-slate-700 focus:outline-none focus:border-[#0078B8]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-medium text-slate-500 mb-0.5">
+                            Keterangan Media (Caption)
+                          </label>
+                          <input
+                            type="text"
+                            value={lb.caption || ''}
+                            onChange={(e) => updateLb({ caption: e.target.value })}
+                            placeholder="Judul / deskripsi gambar..."
+                            className="w-full px-2 py-1 rounded border border-slate-200 text-[10.5px] text-slate-700 focus:outline-none focus:border-[#0078B8]"
+                          />
+                        </div>
+                        <label className="flex items-center justify-between gap-2 text-[11px] text-slate-700 cursor-pointer pt-0.5">
+                          <span>Izinkan Zoom (+ / −)</span>
+                          <input
+                            type="checkbox"
+                            checked={lb.allowZoom !== false}
+                            onChange={(e) => updateLb({ allowZoom: e.target.checked })}
+                            className="accent-[#0078B8]"
+                          />
+                        </label>
+                      </div>
+                    );
+                  })()}
 
                   {/* Layer Behavior Toggles */}
                   <div className="space-y-1.5 rounded-md border border-slate-200 bg-white p-2.5">

@@ -366,7 +366,31 @@ export type LayerTemplateId =
   | 'right-drawer'
   | 'bottom-banner'
   | 'fullscreen-focus'
-  | 'hotspot-callout';
+  | 'hotspot-callout'
+  | 'carousel-card'
+  | 'glass-card'
+  | 'lightbox-media';
+
+export interface LayerCarouselStep {
+  id: string;
+  heading: string;
+  body: string;
+  tip?: string;
+  imageSrc?: string;
+}
+
+export interface LayerCarouselConfig {
+  title: string;
+  accentColor?: string;
+  steps: LayerCarouselStep[];
+}
+
+export interface LayerLightboxConfig {
+  mediaType: 'image' | 'video';
+  src: string;
+  caption?: string;
+  allowZoom?: boolean;
+}
 
 export type CharacterId =
   | 'nadia'
@@ -425,6 +449,7 @@ export interface CanvasElement {
   bgGradient?: string;
   backgroundGradient?: string;
   bgOpacity?: number;
+  glassmorphism?: boolean;
   textColor?: string;
   borderColor?: string;
   borderWidth?: number;
@@ -652,6 +677,10 @@ export interface SlideLayer {
   cuePoints?: SlideCuePoint[];
   sfxCues?: SlideSfxCue[];
   showCloseButton?: boolean;
+  templateType?: LayerTemplateId;
+  backdropBlurPx?: number;
+  carouselConfig?: LayerCarouselConfig;
+  lightboxConfig?: LayerLightboxConfig;
 }
 
 export type QuizType =

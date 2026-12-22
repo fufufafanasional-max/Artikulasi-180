@@ -5,34 +5,108 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { GoogleGenAI } from '@google/genai';
+import {
+  isOriginAllowed,
+  isRetryableGeminiKeyError,
+  parseAllowedOrigins,
+  parseGeminiApiKeys,
+} from './src/utils/serverKeyHelpers.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
 
-// Shared Gemini AI clients (server-side only, never exposed to client)
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  httpOptions: {
-    headers: {
-      'User-Agent': 'aistudio-build',
-    },
-  },
-});
+// Server-side Gemini client pool with automatic multi-key failover (reads process.env only)
+const geminiClientCache = new Map<string, GoogleGenAI>();
+let geminiRoundRobinOffset = 0;
 
-const audioAi = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  apiVersion: 'v1beta',
-  httpOptions: {
-    headers: {
-      'User-Agent': 'aistudio-build',
+function getConfiguredGeminiKeys(): string[] {
+  return parseGeminiApiKeys({
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+    GEMINI_API_KEYS: process.env.GEMINI_API_KEYS,
+  });
+}
+
+function hasConfiguredGeminiKeys(): boolean {
+  return getConfiguredGeminiKeys().length > 0;
+}
+
+function getGeminiClientForKey(apiKey: string, variant: 'default' | 'v1beta'): GoogleGenAI {
+  const cacheKey = `${variant}:${apiKey}`;
+  const existing = geminiClientCache.get(cacheKey);
+  if (existing) return existing;
+  const client = new GoogleGenAI({
+    apiKey,
+    ...(variant === 'v1beta' ? { apiVersion: 'v1beta' } : {}),
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
     },
-  },
-});
+  });
+  geminiClientCache.set(cacheKey, client);
+  return client;
+}
+
+async function runWithGeminiFailover<T>(
+  variant: 'default' | 'v1beta',
+  operation: (client: GoogleGenAI) => Promise<T>
+): Promise<T> {
+  const keys = getConfiguredGeminiKeys();
+  if (keys.length === 0) {
+    throw new Error('GEMINI_API_KEY belum tersedia di server.');
+  }
+  const startIdx = geminiRoundRobinOffset % keys.length;
+  let lastError: unknown;
+  for (let attempt = 0; attempt < keys.length; attempt++) {
+    const idx = (startIdx + attempt) % keys.length;
+    const client = getGeminiClientForKey(keys[idx], variant);
+    try {
+      const result = await operation(client);
+      geminiRoundRobinOffset = idx;
+      return result;
+    } catch (err) {
+      lastError = err;
+      if (attempt < keys.length - 1 && isRetryableGeminiKeyError(err)) {
+        geminiRoundRobinOffset = (idx + 1) % keys.length;
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('Gagal menghubungi layanan Gemini AI.');
+}
+
+const configuredAllowedOrigins = parseAllowedOrigins(
+  [process.env.ALLOWED_ORIGINS, process.env.APP_URL].filter(Boolean).join(',')
+);
 
 const app = express();
 app.use(express.json({ limit: '50mb' }));
+
+// Explicit CORS bridge for static frontends (e.g., GitHub Pages via ALLOWED_ORIGINS)
+app.use('/api', (req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin && isOriginAllowed(origin, configuredAllowedOrigins)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+  }
+  next();
+});
+
+app.get('/api/health', (_req, res) => {
+  res.json({
+    ok: true,
+    aiConfigured: hasConfiguredGeminiKeys(),
+  });
+});
 
 // ============================================================================
 // In-Memory Collaboration Rooms & Analytics Log
@@ -172,7 +246,7 @@ app.post('/api/ai/analyze-video', async (req, res) => {
       return;
     }
 
-    if (!process.env.GEMINI_API_KEY) {
+    if (!hasConfiguredGeminiKeys()) {
       res.status(503).json({
         error: 'Kunci API Gemini belum dikonfigurasi di server untuk analisis video.',
       });
@@ -250,26 +324,28 @@ app.post('/api/ai/analyze-video', async (req, res) => {
       ],
     };
 
-    const interaction = await ai.interactions.create({
-      model: 'gemini-4-neon',
-      input: [
-        {
-          type: 'video',
-          mime_type: mimeType,
-          data: base64Data,
-        },
-        {
+    const interaction = await runWithGeminiFailover('default', (client) =>
+      client.interactions.create({
+        model: 'gemini-4-neon',
+        input: [
+          {
+            type: 'video',
+            mime_type: mimeType,
+            data: base64Data,
+          },
+          {
+            type: 'text',
+            text: promptText,
+          },
+        ],
+        response_format: {
           type: 'text',
-          text: promptText,
+          mime_type: 'application/json',
+          schema: responseSchema,
         },
-      ],
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: responseSchema,
-      },
-      store: false,
-    });
+        store: false,
+      })
+    );
 
     const rawText = extractInteractionText(interaction);
     const parsed = parseJsonFromAiText<Record<string, unknown>>(rawText);
@@ -312,7 +388,7 @@ app.post('/api/ai/generate-course', async (req, res) => {
 
     const clampedCount = Math.max(2, Math.min(10, Number(slideCount) || 5));
 
-    if (!process.env.GEMINI_API_KEY) {
+    if (!hasConfiguredGeminiKeys()) {
       res.status(503).json({ error: 'GEMINI_API_KEY belum tersedia di server.' });
       return;
     }
@@ -372,16 +448,18 @@ Target Audiens: "${audience}"
 Jumlah Slide: ${clampedCount} slide${includeQuiz ? ' (sertakan minimal 1-2 slide bertipe quiz dengan 4 pilihan jawaban dan tepat 1 jawaban benar)' : ' (semua slide bertipe content)'}.
 Setiap slide content harus memiliki heading ringkas, body informatif (2-4 poin atau paragraf pendek), callout catatan penting, label tombol aksi, dan naskah narasi instruktur di field notes.`;
 
-    const interaction = await ai.interactions.create({
-      model: 'gemini-4-hydrogen',
-      input: prompt,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema,
-      },
-      store: false,
-    });
+    const interaction = await runWithGeminiFailover('default', (client) =>
+      client.interactions.create({
+        model: 'gemini-4-hydrogen',
+        input: prompt,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema,
+        },
+        store: false,
+      })
+    );
 
     const rawText = extractInteractionText(interaction);
     const parsed = parseJsonFromAiText<Record<string, unknown>>(rawText);
@@ -431,7 +509,7 @@ app.post('/api/ai/choreograph-slide', async (req, res) => {
 
     const effectiveDur = Math.max(5, audioDurationSec || slideDurationSec || 10);
 
-    if (!process.env.GEMINI_API_KEY) {
+    if (!hasConfiguredGeminiKeys()) {
       // Graceful deterministic fallback if API key is missing
       const step = Math.max(0.35, Math.min(1.1, (effectiveDur * 0.55) / Math.max(1, elements.length)));
       const plan = elements.map((el, idx) => ({
@@ -505,16 +583,18 @@ Narasi: "${narrationText.slice(0, 600)}"
 Daftar objek: ${JSON.stringify(elements.map((e) => ({ id: e.id, type: e.type, name: e.name, text: (e.text || '').slice(0, 80), x: e.x, y: e.y })))}
 Atur startTime berurutan yang natural agar judul muncul awal, konten menyusul sinkron dengan narasi, dan tombol CTA muncul terakhir.`;
 
-    const interaction = await ai.interactions.create({
-      model: 'gemini-4-hydrogen',
-      input: prompt,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema,
-      },
-      store: false,
-    });
+    const interaction = await runWithGeminiFailover('default', (client) =>
+      client.interactions.create({
+        model: 'gemini-4-hydrogen',
+        input: prompt,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema,
+        },
+        store: false,
+      })
+    );
 
     const parsed = parseJsonFromAiText<Record<string, unknown>>(extractInteractionText(interaction));
     res.json(parsed);
@@ -547,7 +627,7 @@ app.post('/api/ai/tts', async (req, res) => {
       return;
     }
 
-    if (!process.env.GEMINI_API_KEY) {
+    if (!hasConfiguredGeminiKeys()) {
       res.status(503).json({ error: 'GEMINI_API_KEY belum tersedia untuk AI Voice.' });
       return;
     }
@@ -555,31 +635,33 @@ app.post('/api/ai/tts', async (req, res) => {
     const allowedVoices = ['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr'];
     const safeVoice = allowedVoices.includes(voiceName) ? voiceName : 'Kore';
 
-    const interaction = await audioAi.interactions.create({
-      model: 'gemini-3.8-flash-lite-tts',
-      input: [
-        {
-          type: 'text',
-          text: clean.slice(0, 1200),
-          annotations: [
+    const interaction = await runWithGeminiFailover('v1beta', (client) =>
+      client.interactions.create({
+        model: 'gemini-3.8-flash-lite-tts',
+        input: [
+          {
+            type: 'text',
+            text: clean.slice(0, 1200),
+            annotations: [
+              {
+                type: 'speech_metadata',
+                style: style || 'Clear, engaging e-learning narrator',
+              },
+            ],
+          },
+        ],
+        response_format: { type: 'audio' },
+        generation_config: {
+          speech_config: [
             {
-              type: 'speech_metadata',
-              style: style || 'Clear, engaging e-learning narrator',
+              language: 'id-ID',
+              voice: safeVoice,
             },
           ],
         },
-      ],
-      response_format: { type: 'audio' },
-      generation_config: {
-        speech_config: [
-          {
-            language: 'id-ID',
-            voice: safeVoice,
-          },
-        ],
-      },
-      store: false,
-    } as Parameters<typeof audioAi.interactions.create>[0]);
+        store: false,
+      } as Parameters<typeof client.interactions.create>[0])
+    );
 
     const audioObj = (interaction as unknown as { output_audio?: { data?: string; mime_type?: string } }).output_audio;
     if (!audioObj?.data) {
@@ -624,7 +706,7 @@ app.post('/api/ai/transcribe-subtitles', async (req, res) => {
       return;
     }
 
-    if (!process.env.GEMINI_API_KEY) {
+    if (!hasConfiguredGeminiKeys()) {
       res.json({
         transcript: transcriptHint,
         cues: [],
@@ -633,21 +715,23 @@ app.post('/api/ai/transcribe-subtitles', async (req, res) => {
     }
 
     const [, mimeType, base64Audio] = match;
-    const interaction = await audioAi.interactions.create({
-      model: 'gemini-3.5-transcribe',
-      input: [
-        {
-          type: 'audio',
-          data: base64Audio,
-          mime_type: mimeType,
-        },
-        {
-          type: 'text',
-          text: 'Transkripsikan audio ini dengan akurat dalam bahasa aslinya.',
-        },
-      ],
-      store: false,
-    } as Parameters<typeof audioAi.interactions.create>[0]);
+    const interaction = await runWithGeminiFailover('v1beta', (client) =>
+      client.interactions.create({
+        model: 'gemini-3.5-transcribe',
+        input: [
+          {
+            type: 'audio',
+            data: base64Audio,
+            mime_type: mimeType,
+          },
+          {
+            type: 'text',
+            text: 'Transkripsikan audio ini dengan akurat dalam bahasa aslinya.',
+          },
+        ],
+        store: false,
+      } as Parameters<typeof client.interactions.create>[0])
+    );
 
     const transcript = extractInteractionText(interaction) || transcriptHint;
     const cues: Array<{ startSec: number; endSec: number; text: string }> = [];

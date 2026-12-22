@@ -103,6 +103,7 @@ export const LAYER_TEMPLATE_OPTIONS: {
   id: LayerTemplateId;
   label: string;
   description: string;
+  isNew?: boolean;
 }[] = [
   { id: 'blank', label: 'Layer Kosong', description: 'Kanvas overlay bebas' },
   { id: 'modal-card', label: 'Kartu Modal', description: 'Dialog fokus di tengah' },
@@ -110,7 +111,65 @@ export const LAYER_TEMPLATE_OPTIONS: {
   { id: 'bottom-banner', label: 'Banner Bawah', description: 'Bar info di bawah' },
   { id: 'fullscreen-focus', label: 'Fokus Penuh', description: 'Sorotan layar gelap' },
   { id: 'hotspot-callout', label: 'Pop-up Info', description: 'Kartu feedback hotspot' },
+  {
+    id: 'carousel-card',
+    label: 'Kartu Bertahap',
+    description: 'Penjelasan multi-langkah',
+    isNew: true,
+  },
+  {
+    id: 'glass-card',
+    label: 'Kartu Kaca',
+    description: 'Overlay glassmorphism',
+    isNew: true,
+  },
+  {
+    id: 'lightbox-media',
+    label: 'Lightbox Media',
+    description: 'Zoom penuh gambar/video',
+    isNew: true,
+  },
 ];
+
+export const DEFAULT_LIGHTBOX_MEDIA_SVG =
+  "data:image/svg+xml;utf8," +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" fill="none">
+      <defs>
+        <linearGradient id="bg" x1="0" y1="0" x2="800" y2="450" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#0F172A"/>
+          <stop offset="55%" stop-color="#1E3A5F"/>
+          <stop offset="100%" stop-color="#0C4A6E"/>
+        </linearGradient>
+        <linearGradient id="bar1" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#38BDF8"/>
+          <stop offset="100%" stop-color="#0284C7"/>
+        </linearGradient>
+        <linearGradient id="bar2" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#34D399"/>
+          <stop offset="100%" stop-color="#059669"/>
+        </linearGradient>
+      </defs>
+      <rect width="800" height="450" rx="18" fill="url(#bg)"/>
+      <circle cx="680" cy="84" r="110" fill="#38BDF8" fill-opacity="0.12"/>
+      <circle cx="130" cy="390" r="130" fill="#34D399" fill-opacity="0.1"/>
+      <rect x="52" y="48" width="696" height="354" rx="14" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.16"/>
+      <text x="88" y="98" fill="#E0F2FE" font-family="system-ui,sans-serif" font-size="14" font-weight="700" letter-spacing="1.4">INFOGRAFIS DETAIL · KLIK ZOOM UNTUK MEMPERBESAR</text>
+      <text x="88" y="134" fill="#FFFFFF" font-family="system-ui,sans-serif" font-size="26" font-weight="800">Pertumbuhan Kinerja &amp; Adopsi Pembelajaran</text>
+      <line x1="88" y1="336" x2="712" y2="336" stroke="#94A3B8" stroke-opacity="0.35" stroke-width="1.5"/>
+      <rect x="120" y="252" width="76" height="84" rx="8" fill="url(#bar1)"/>
+      <rect x="242" y="218" width="76" height="118" rx="8" fill="url(#bar1)"/>
+      <rect x="364" y="188" width="76" height="148" rx="8" fill="url(#bar1)"/>
+      <rect x="486" y="156" width="76" height="180" rx="8" fill="url(#bar2)"/>
+      <rect x="608" y="128" width="76" height="208" rx="8" fill="url(#bar2)"/>
+      <text x="158" y="362" text-anchor="middle" fill="#CBD5E1" font-family="system-ui,sans-serif" font-size="13" font-weight="600">Q1</text>
+      <text x="280" y="362" text-anchor="middle" fill="#CBD5E1" font-family="system-ui,sans-serif" font-size="13" font-weight="600">Q2</text>
+      <text x="402" y="362" text-anchor="middle" fill="#CBD5E1" font-family="system-ui,sans-serif" font-size="13" font-weight="600">Q3</text>
+      <text x="524" y="362" text-anchor="middle" fill="#CBD5E1" font-family="system-ui,sans-serif" font-size="13" font-weight="600">Q4</text>
+      <text x="646" y="362" text-anchor="middle" fill="#A7F3D0" font-family="system-ui,sans-serif" font-size="13" font-weight="700">Target</text>
+      <text x="646" y="114" text-anchor="middle" fill="#6EE7B7" font-family="system-ui,sans-serif" font-size="15" font-weight="800">+42%</text>
+    </svg>`
+  );
 
 export function getMarkerIconOption(icon?: MarkerIconType) {
   return MARKER_ICON_OPTIONS.find((o) => o.id === icon) ?? MARKER_ICON_OPTIONS[0];
@@ -255,12 +314,166 @@ export function buildLayerFromTemplate(
         id,
         name: resolvedName,
         kind: 'overlay',
+        templateType: 'blank',
         dimBackground: false,
         dimBaseLayer: false,
         closeOnOutsideClick: true,
         showCloseButton: true,
         transitionIn: 'fade',
         transitionDurationMs: 260,
+        elements: [],
+      },
+      triggers: [],
+    };
+  }
+
+  // 1. Kartu Bertahap (Mini Carousel) — Penjelasan multi-langkah
+  if (templateId === 'carousel-card') {
+    return {
+      layer: {
+        id,
+        name: resolvedName,
+        kind: 'overlay',
+        templateType: 'carousel-card',
+        dimBackground: true,
+        dimBaseLayer: true,
+        preventBaseClick: true,
+        closeOnOutsideClick: true,
+        showCloseButton: true,
+        transitionIn: 'pop',
+        transitionDurationMs: 280,
+        carouselConfig: {
+          title: customTitle || 'Identifikasi Hambatan',
+          accentColor: accentColor || '#2563EB',
+          steps: [
+            {
+              id: `step-${uid}-1`,
+              heading: '1. Kenali Pola Pikir Lama',
+              body: 'Catat kebiasaan berpikir yang sering menghambat kemajuan Anda sebelum beralih ke strategi baru.',
+              tip: 'Cari tahu pemicu utama keraguan diri yang sering muncul.',
+            },
+            {
+              id: `step-${uid}-2`,
+              heading: '2. Ubah Sudut Pandang',
+              body: 'Lihat setiap tantangan sebagai ruang belajar dan eksperimen yang membantu tim bertumbuh lebih cepat.',
+              tip: 'Ganti pertanyaan "Kenapa sulit?" menjadi "Langkah kecil apa yang bisa dicoba dulu?"',
+            },
+            {
+              id: `step-${uid}-3`,
+              heading: '3. Terapkan Aksi Bertahap',
+              body: 'Pecah target besar menjadi langkah harian sederhana yang mudah diukur dan konsisten dilakukan bersama.',
+              tip: 'Evaluasi kemajuan singkat setiap akhir pekan agar ritme tetap terjaga.',
+            },
+            {
+              id: `step-${uid}-4`,
+              heading: '4. Perkuat Kebiasaan Baru',
+              body: 'Bagikan pembelajaran utama ke rekan kerja agar perubahan pola pikir menjadi budaya kerja positif.',
+              tip: 'Apresiasi setiap kemajuan kecil untuk mempertahankan motivasi jangka panjang.',
+            },
+          ],
+        },
+        elements: [],
+      },
+      triggers: [],
+    };
+  }
+
+  // 2. Kartu Kaca (Glassmorphism) — Overlay transparan modern
+  if (templateId === 'glass-card') {
+    const closeBtnId = `el-glass-close-${uid}`;
+    const accent = accentColor || '#0284C7';
+    return {
+      layer: {
+        id,
+        name: resolvedName,
+        kind: 'overlay',
+        templateType: 'glass-card',
+        dimBackground: false,
+        dimBaseLayer: false,
+        backdropBlurPx: 4,
+        preventBaseClick: true,
+        closeOnOutsideClick: true,
+        showCloseButton: true,
+        transitionIn: 'fade',
+        transitionDurationMs: 280,
+        elements: [
+          {
+            id: `el-glass-card-${uid}`,
+            type: 'callout',
+            name: 'Kartu Kaca Glassmorphism',
+            x: 180,
+            y: 102,
+            width: 600,
+            height: 316,
+            text: `${customTitle || 'Sorotan Kartu Kaca Modern'}\n\nOverlay transparan dengan efek kaca buram (frosted glass) dan kilau garis tepi halus. Konten Base Layer di belakangnya tetap terlihat samar dan estetik.`,
+            bgColor: 'rgba(255, 255, 255, 0.72)',
+            borderColor: 'rgba(255, 255, 255, 0.85)',
+            borderWidth: 1.5,
+            glassmorphism: true,
+            textColor: '#0F172A',
+            borderRadius: 22,
+            fontSize: 15.5,
+            lineHeight: 1.65,
+            shadow: 'xl',
+            startTime: 0,
+            duration: 10,
+            animation: { entrance: 'pop-bounce', durationMs: 420, delayMs: 0 },
+          },
+          {
+            id: closeBtnId,
+            type: 'button',
+            name: 'Tombol Tutup Kartu Kaca',
+            x: 616,
+            y: 356,
+            width: 132,
+            height: 38,
+            text: 'Mengerti ✓',
+            bgColor: accent,
+            textColor: '#FFFFFF',
+            borderRadius: 12,
+            fontSize: 13,
+            fontWeight: 'semibold',
+            startTime: 0,
+            duration: 10,
+            animation: { entrance: 'fade', durationMs: 280, delayMs: 80 },
+          },
+        ],
+      },
+      triggers: [
+        {
+          id: `trg-glass-close-${uid}`,
+          sourceElementId: closeBtnId,
+          event: 'click',
+          action: 'hide-layer',
+          targetId: id,
+          description: `Tutup layer "${resolvedName}"`,
+        },
+      ],
+    };
+  }
+
+  // 3. Lightbox Media (Zoom Penuh) — Perbesar gambar/video fokus
+  if (templateId === 'lightbox-media') {
+    return {
+      layer: {
+        id,
+        name: resolvedName,
+        kind: 'overlay',
+        templateType: 'lightbox-media',
+        dimBackground: true,
+        dimBaseLayer: true,
+        backdropBlurPx: 14,
+        preventBaseClick: true,
+        closeOnOutsideClick: true,
+        showCloseButton: true,
+        transitionIn: 'fade',
+        transitionDurationMs: 260,
+        lightboxConfig: {
+          mediaType: 'image',
+          src: DEFAULT_LIGHTBOX_MEDIA_SVG,
+          caption: customTitle || 'Detail Visual & Infografis — Gunakan tombol Zoom (+ / −) untuk memeriksa detail lebih jelas.',
+          allowZoom: true,
+        },
         elements: [],
       },
       triggers: [],
